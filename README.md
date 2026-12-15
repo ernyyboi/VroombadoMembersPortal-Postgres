@@ -28,7 +28,7 @@ For a local PostgreSQL instance, create a virtual environment and install `requi
 ## Deploy on Render
 
 1. Create a private GitHub repository and upload the contents of this folder. Review `git status` before pushing; confirm no `.xlsx`, `.env`, or uploaded media are included.
-2. In Render, create a PostgreSQL database and a web service for this repository. Configure `DATABASE_URL` to the database's internal connection string and set a private `SECRET_KEY`.
+2. In Render, create a PostgreSQL database and a web service for this repository. Configure `DATABASE_URL` to the database's internal connection string, set `BIGBIKE_APP_DIR` to the mounted disk path `/var/data`, and set a private `SECRET_KEY`.
 3. Wait for the first deploy to create the PostgreSQL schema. Import your existing data using the one-time importer from a trusted machine that can connect to the Render database. Set `DATABASE_URL` to the Render database's external connection string for that import session only. `--media-dir` is a path on the machine running the importer; it does not point to Render's disk. Stage media locally, then transfer those files to the web service's mounted `/var/data` directory using a secure method before users sign in. Never place the database URL or member files in GitHub.
 4. After importing, set `BOOTSTRAP_ADMIN_ID` to the desired login ID and `BOOTSTRAP_ADMIN_PASSWORD` to a strong password in the web service's environment, then deploy. The startup process creates or resets that Super Admin in PostgreSQL without replacing other imported accounts.
 5. Sign in with the bootstrap ID and password, then remove both bootstrap variables from the service environment.
