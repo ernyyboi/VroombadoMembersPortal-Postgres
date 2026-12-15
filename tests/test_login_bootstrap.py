@@ -74,6 +74,86 @@ import app
 
 
 class LoginBootstrapTests(unittest.TestCase):
+    def test_president_and_founder_roles_receive_admin_access(self):
+        self.assertEqual(app.member_role_to_access_role("President"), "Admin")
+        self.assertEqual(app.member_role_to_access_role("Founder"), "Admin")
+
+    def test_dashboard_shows_only_president_founder_and_admin_in_hierarchy(self):
+        member_sheet = _sheets["BigBikeMembers.xlsx"]
+        self.addCleanup(_sheets.__setitem__, "BigBikeMembers.xlsx", member_sheet)
+        _replace_sheet("BigBikeMembers.xlsx", "Members", [
+            member_sheet[1][0],
+            ["MEM-P", "President Person", "", "", "", "", "", "", "", "Active",
+             "", "", "", "", "", "", "", "", "", "", "President"],
+            ["MEM-F", "Founder Person", "", "", "", "", "", "", "", "Active",
+             "", "", "", "", "", "", "", "", "", "", "Founder"],
+            ["MEM-A", "Admin Person", "", "", "", "", "", "", "", "Active",
+             "", "", "", "", "", "", "", "", "", "", "Admin"],
+            ["MEM-SA", "Super Admin Person", "", "", "", "", "", "", "", "Active",
+             "", "", "", "", "", "", "", "", "", "", "Super Admin"],
+        ])
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Admin"
+            session["member_id"] = "MEM-A"
+
+        response = client.get("/dashboard")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        hierarchy = html.split('<ol class="role-hierarchy">', 1)[1].split("</ol>", 1)[0]
+        self.assertLess(hierarchy.index("President Person"), hierarchy.index("Founder Person"))
+        self.assertLess(hierarchy.index("Founder Person"), hierarchy.index("Admin Person"))
+        self.assertNotIn("Super Admin Person", html)
+        self.assertNotIn("Super Admin</h3>", html)
+
+    def test_administration_includes_founder_with_stale_member_access_role(self):
+        member_sheet = _sheets["BigBikeMembers.xlsx"]
+        account_sheet = _sheets["BigBikeAccounts.xlsx"]
+        self.addCleanup(_sheets.__setitem__, "BigBikeMembers.xlsx", member_sheet)
+        self.addCleanup(_sheets.__setitem__, "BigBikeAccounts.xlsx", account_sheet)
+        _replace_sheet("BigBikeMembers.xlsx", "Members", [
+            member_sheet[1][0],
+            ["MEM-F", "Founder User", "", "", "", "", "", "", "", "Active",
+             "", "", "", "", "", "", "", "", "", "", "Founder"],
+        ])
+        _replace_sheet("BigBikeAccounts.xlsx", "Accounts", [
+            account_sheet[1][0],
+            ["MEM-F", "founder-login", generate_password_hash("password"),
+             "Member", "Yes", "No"],
+        ])
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Admin"
+            session["member_id"] = "MEM-1"
+
+        response = client.get("/administration")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Founder User", html)
+        self.assertIn("<td>Founder</td>", html)
+
+    def test_administration_lists_founder_without_account_record(self):
+        member_sheet = _sheets["BigBikeMembers.xlsx"]
+        account_sheet = _sheets["BigBikeAccounts.xlsx"]
+        self.addCleanup(_sheets.__setitem__, "BigBikeMembers.xlsx", member_sheet)
+        self.addCleanup(_sheets.__setitem__, "BigBikeAccounts.xlsx", account_sheet)
+        _replace_sheet("BigBikeMembers.xlsx", "Members", [
+            member_sheet[1][0],
+            ["MEM-F", "Founder Without Account", "", "", "", "", "", "", "", "Active",
+             "", "", "", "", "", "", "", "", "", "", "Founder"],
+        ])
+        _replace_sheet("BigBikeAccounts.xlsx", "Accounts", [account_sheet[1][0]])
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Admin"
+            session["member_id"] = "MEM-1"
+
+        response = client.get("/administration")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Founder Without Account", html)
+        self.assertIn("<td>No account</td>", html)
+
     def test_bootstrap_recovers_imported_super_admin_and_preserves_other_accounts(self):
         accounts = _sheets["BigBikeAccounts.xlsx"][1][1:]
         admin = next(row for row in accounts if row[0] == "MEM-1")
