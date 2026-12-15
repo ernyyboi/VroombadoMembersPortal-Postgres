@@ -169,3 +169,55 @@ html[data-theme="dark"] body .report-sales-total{color:#9bc8f2}
 .event-link-disabled{color:#8a96a3;font-weight:700;cursor:not-allowed;text-decoration:line-through}
 html[data-theme="dark"] body .checkout-slip{background:#fff!important;color:#243447!important}
 @media(max-width:650px){.checkout-slip-dialog{padding:14px}.checkout-slip{padding:14px}.checkout-slip th,.checkout-slip td{padding:8px 6px;font-size:12px}}
+
+/* Keep navigation, tables, forms, and action controls usable on narrow screens. */
+@media(max-width:900px){
+  body{overflow-x:hidden}
+  .sidebar{position:static;width:100%;height:auto;padding:14px 16px}
+  .brand{margin:0 0 12px;min-height:44px}
+  .sidebar nav{display:flex;gap:6px;overflow-x:auto;padding:0 0 4px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+  .sidebar nav a{flex:0 0 auto;min-height:44px;display:flex;align-items:center;padding:10px 12px;white-space:nowrap}
+  .main{width:100%;margin-left:0;padding:16px 20px 28px}
+  .user-bar{position:static;width:fit-content;max-width:100%;margin:0 0 16px auto}
+  .table-wrap{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  .table-wrap table{min-width:max-content}
+  .page-header{flex-wrap:wrap}
+  .page-header>.btn,.page-header>button{max-width:100%}
+  .merch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+  .main{padding:14px 12px 24px}
+  .sidebar{padding:12px}
+  .brand{gap:8px}
+  .brand-logo{max-width:48px;max-height:44px}
+  .brand strong{font-size:15px}
+  .brand small{font-size:9px;letter-spacing:1.5px}
+  .sidebar nav a{padding:9px 11px;font-size:14px}
+  .user-bar{margin-bottom:14px}
+  .page-header{align-items:flex-start;margin-bottom:18px}
+  .page-header h1{font-size:24px;line-height:1.2}
+  .page-header>.btn,.page-header>button{width:100%}
+  .cards{gap:10px}
+  .cards article,.panel,.form-card{padding:14px}
+  .cards strong{font-size:28px}
+  .form-grid,.renewal-fields,.event-summary,.merch-grid,.detail-grid{grid-template-columns:minmax(0,1fr)}
+  .form-grid .span-2{grid-column:auto}
+  .form-grid input,.form-grid select,.form-grid textarea,
+  .attendance-form input,.attendance-form select,.attendance-form textarea,
+  .search input,.chat-form input{font-size:16px}
+  .actions{flex-wrap:wrap}
+  .actions>.btn,.actions>button{flex:1 1 100%;min-height:44px}
+  .search,.member-search-row{flex-wrap:wrap}
+  .search .btn,.member-search-row .btn{width:100%;min-height:44px}
+  .timeline article{gap:10px;padding:12px}
+  .event-status-row{align-items:stretch;flex-direction:column}
+  .event-status-row select{width:100%}
+  .profile-tabs{overflow-x:auto;white-space:nowrap}
+  .profile-tab{flex:0 0 auto;min-height:44px}
+  .pagination{flex-wrap:wrap}
+  .login-card{padding:22px}
+  .login-page{padding:16px}
+  input,select,textarea,button,.btn{max-width:100%}
+  .chat-form{flex-direction:row}
+  .chat-form .btn{width:auto;flex:0 0 auto}
+}
