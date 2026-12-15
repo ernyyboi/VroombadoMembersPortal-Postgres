@@ -37,7 +37,7 @@ Render's persistent disk is required because the portal stores uploaded media as
 
 ## Deploy on Google Cloud
 
-The root `project.toml` pins the Google Cloud buildpack to Python 3.13. Keep the build context at the repository root and leave the entrypoint and function target blank; the buildpack uses the root `Procfile` to start the web server. Configure `DATABASE_URL` and `SECRET_KEY` as Cloud Run secrets/environment variables. Cloud Run's instance filesystem is temporary, so configure persistent media storage before relying on uploaded photos and QR images.
+The root `.python-version` and `project.toml` pin the Google Cloud buildpack to Python 3.13. Keep the build context at the repository root and leave the entrypoint and function target blank; the buildpack uses the root `Procfile` to start the web server. If the build still selects another runtime, set the build-time environment variable `GOOGLE_PYTHON_VERSION` to `3.13.0` and remove any conflicting value from the build configuration. Configure `DATABASE_URL` and `SECRET_KEY` as Cloud Run secrets/environment variables. Cloud Run's instance filesystem is temporary, so configure persistent media storage before relying on uploaded photos and QR images.
 
 ## Important architecture note
 
