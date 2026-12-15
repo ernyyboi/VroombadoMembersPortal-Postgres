@@ -97,8 +97,14 @@
 <section class="panel event-qr-panel">
   <div class="qr-scanner-box">
     <h2>Scan Member QR Code</h2>
-    <p class="qr-status" id="attendanceScannerStatus">Start the camera and scan a member QR code.</p>
-    <div id="attendanceScanner" class="attendance-qr-reader"></div>
+    <p class="qr-status" id="attendanceScannerStatus" aria-live="polite">Start the camera and scan a member QR code.</p>
+    <div class="attendance-qr-reader">
+      <video id="attendanceScannerVideo" class="attendance-qr-video" autoplay muted playsinline hidden></video>
+      <div class="actions attendance-qr-controls">
+        <button id="attendanceScannerStart" type="button" class="btn primary" onclick="startAttendanceScanner()">Start camera</button>
+        <button id="attendanceScannerStop" type="button" class="btn secondary" onclick="stopAttendanceScanner()" hidden>Stop camera</button>
+      </div>
+    </div>
   </div>
 </section>
 {% endif %}
@@ -117,7 +123,6 @@
   <div class="actions"><button type="button" class="btn primary" onclick="confirmMemberSelection()">Select Member</button><button type="button" class="btn secondary" onclick="closeMemberSearch()">Cancel</button></div>
 </dialog>
 
-<script src="{{ url_for('static', filename='vendor/html5-qrcode.min.js') }}"></script>
 <script>
 function openMemberSearch(){
   document.getElementById('memberSearchInput').value='';
@@ -140,25 +145,57 @@ function confirmMemberSelection(){
 }
 
 const scanAttendanceUrl={{ url_for('scan_member_attendance', event_id=event[0])|tojson }};
-let attendanceQrScanner=null;
+let attendanceQrDetector=null;
+let attendanceQrStream=null;
+let attendanceScanTimer=null;
 let attendanceScanSubmitted=false;
 
-function startAttendanceScanner(){
+async function startAttendanceScanner(){
   const status=document.getElementById('attendanceScannerStatus');
-  if(typeof Html5QrcodeScanner==='undefined'){
-    status.textContent='QR scanner library is unavailable. Check the local html5-qrcode bundle.';
+  if(!('BarcodeDetector' in window)){
+    status.textContent='QR camera scanning is not supported in this browser. Use Chrome or Edge.';
     return;
   }
-  if(attendanceQrScanner)return;
+  if(!navigator.mediaDevices?.getUserMedia){
+    status.textContent='Camera access requires a secure HTTPS connection and browser permission.';
+    return;
+  }
+  if(attendanceQrStream)return;
 
-  attendanceQrScanner=new Html5QrcodeScanner('attendanceScanner',{
-    fps:10,
-    qrbox:{width:250,height:250},
-    rememberLastUsedCamera:true,
-    supportedScanTypes:[Html5QrcodeScanType.SCAN_TYPE_CAMERA]
-  },false);
-  attendanceQrScanner.render(onAttendanceQrDecoded,()=>{});
-  status.textContent='Choose a camera and scan the member QR code.';
+  try{
+    attendanceQrDetector=new BarcodeDetector({formats:['qr_code']});
+    attendanceQrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    const video=document.getElementById('attendanceScannerVideo');
+    video.srcObject=attendanceQrStream;
+    video.hidden=false;
+    document.getElementById('attendanceScannerStart').hidden=true;
+    document.getElementById('attendanceScannerStop').hidden=false;
+    await video.play();
+    status.textContent='Camera active. Point it at a member QR code.';
+    scanAttendanceFrame();
+  }catch(error){
+    stopAttendanceScanner(false);
+    status.textContent='Camera unavailable: '+error.message;
+  }
+}
+
+async function scanAttendanceFrame(){
+  if(!attendanceQrStream)return;
+  const video=document.getElementById('attendanceScannerVideo');
+  if(video.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA){
+    try{
+      const detections=await attendanceQrDetector.detect(video);
+      if(detections.length){
+        await onAttendanceQrDecoded(detections[0].rawValue);
+        if(attendanceScanSubmitted)return;
+      }
+    }catch(error){
+      stopAttendanceScanner(false);
+      document.getElementById('attendanceScannerStatus').textContent='QR scan failed: '+error.message;
+      return;
+    }
+  }
+  if(attendanceQrStream)attendanceScanTimer=setTimeout(scanAttendanceFrame,250);
 }
 
 async function onAttendanceQrDecoded(decodedText){
@@ -171,8 +208,8 @@ async function onAttendanceQrDecoded(decodedText){
 
   attendanceScanSubmitted=true;
   document.getElementById('attendanceScannerStatus').textContent='Member QR code detected. Recording attendance…';
+  stopAttendanceScanner(false);
   try{
-    await attendanceQrScanner.clear();
     const form=new FormData();
     form.append('member_id',memberId);
     const response=await fetch(scanAttendanceUrl,{method:'POST',body:form,redirect:'follow'});
@@ -187,14 +224,27 @@ async function onAttendanceQrDecoded(decodedText){
   }
 }
 
-function stopAttendanceScanner(){
-  if(attendanceQrScanner){
-    attendanceQrScanner.clear().catch(()=>{});
-    attendanceQrScanner=null;
-  }
+function stopAttendanceScanner(showStatus=true){
+  if(attendanceScanTimer)clearTimeout(attendanceScanTimer);
+  attendanceScanTimer=null;
+  if(attendanceQrStream)attendanceQrStream.getTracks().forEach(track=>track.stop());
+  attendanceQrStream=null;
+  attendanceQrDetector=null;
+  const video=document.getElementById('attendanceScannerVideo');
+  video.srcObject=null;
+  video.hidden=true;
+  document.getElementById('attendanceScannerStart').hidden=false;
+  document.getElementById('attendanceScannerStop').hidden=true;
+  if(showStatus)document.getElementById('attendanceScannerStatus').textContent='Camera stopped. Start it again to scan a member QR code.';
 }
 
-window.addEventListener('pagehide',stopAttendanceScanner);
-startAttendanceScanner();
+window.addEventListener('pagehide',()=>stopAttendanceScanner(false));
+if(!('BarcodeDetector' in window)){
+  document.getElementById('attendanceScannerStart').disabled=true;
+  document.getElementById('attendanceScannerStatus').textContent='QR camera scanning is not supported in this browser. Use Chrome or Edge.';
+}else if(!navigator.mediaDevices?.getUserMedia){
+  document.getElementById('attendanceScannerStart').disabled=true;
+  document.getElementById('attendanceScannerStatus').textContent='Camera access requires a secure HTTPS connection and browser permission.';
+}
 </script>
 {% endblock %}
