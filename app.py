@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file, send_from_directory, jsonify, abort
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.exceptions import NotFound
 from functools import wraps
 from openpyxl import Workbook as ExcelWorkbook
 from postgres_xlsx import ensure_sheet, initialize_database, load_workbook
@@ -61,7 +62,8 @@ CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
 
 
-PHOTO_DIR = Path(BASE_DIR) / "static" / "member_photos"
+PHOTO_DIR = Path(BASE_DIR) / "member_photos"
+LEGACY_PHOTO_DIR = Path(BASE_DIR) / "static" / "member_photos"
 PHOTO_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_PHOTO_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 MERCH_QR_DIR = Path(BASE_DIR) / "static" / "merch_qr"
@@ -473,9 +475,13 @@ def inject_system_branding():
     }
 
 
+@app.route("/media/member_photos/<path:filename>")
 @app.route("/static/member_photos/<path:filename>")
 def serve_member_photo(filename):
-    return send_from_directory(PHOTO_DIR, filename)
+    try:
+        return send_from_directory(PHOTO_DIR, filename)
+    except NotFound:
+        return send_from_directory(LEGACY_PHOTO_DIR, filename)
 
 
 def get_account(username):
