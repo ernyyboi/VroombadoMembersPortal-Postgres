@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}Administration - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><p class="eyebrow">ACCESS MANAGEMENT</p><h1>Administration</h1></div>
+</div>
+
+<section class="panel">
+  <h2>Admin Users <span class="count-badge">{{ admin_users|length }}</span></h2>
+  <p class="muted">Users with Admin access, including the President.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Member ID</th><th>Name</th><th>Username</th><th>Member Role</th><th>Account Status</th></tr></thead>
+      <tbody>
+        {% for user in admin_users %}
+        <tr>
+          <td>{{ user.member_id }}</td>
+          <td>{{ user.name }}</td>
+          <td>{{ user.username }}</td>
+          <td>{{ user.member_role }}</td>
+          <td>{{ user.status }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="empty">No Admin users found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel branding-settings-panel">
+  <h2>System Branding</h2>
+  <p>Update the name and logos shown on the login screen and sidebar. Images are stored locally with the app and support PNG, JPEG, or WebP.</p>
+  <form method="post" action="{{ url_for('admin_update_settings') }}" enctype="multipart/form-data">
+    <div class="form-grid">
+      <label class="span-2">System Name *<input name="system_name" maxlength="80" value="{{ branding.system_name }}" required></label>
+      <div class="branding-preview">
+        <strong>Login Logo</strong>
+        {% if branding.login_logo %}<img src="{{ branding.login_logo }}" alt="Current login logo">{% else %}<span class="brand-mark">{{ system_branding.system_name[:2]|upper }}</span><small>Default initials</small>{% endif %}
+        <label>Upload Login Logo<input type="file" name="login_logo" accept="image/png,image/jpeg,image/webp"></label>
+        {% if branding.login_logo %}<label class="checkbox-label"><input type="checkbox" name="clear_login_logo" value="Yes"> Restore default login logo</label>{% endif %}
+      </div>
+      <div class="branding-preview">
+        <strong>Sidebar Logo</strong>
+        {% if branding.sidebar_logo %}<img src="{{ branding.sidebar_logo }}" alt="Current sidebar logo">{% else %}<span class="brand-mark">{{ system_branding.system_name[:2]|upper }}</span><small>Default initials</small>{% endif %}
+        <label>Upload Sidebar Logo<input type="file" name="sidebar_logo" accept="image/png,image/jpeg,image/webp"></label>
+        {% if branding.sidebar_logo %}<label class="checkbox-label"><input type="checkbox" name="clear_sidebar_logo" value="Yes"> Restore default sidebar logo</label>{% endif %}
+      </div>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit">Save Branding</button></div>
+  </form>
+</section>
+{% endblock %}

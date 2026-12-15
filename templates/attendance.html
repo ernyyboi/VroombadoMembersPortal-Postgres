@@ -1,0 +1,200 @@
+{% extends 'base.html' %}
+{% block title %}{{ event[1] }} Attendance - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><p class="eyebrow">EVENT ATTENDANCE</p><h1>{{ event[1] }}</h1></div>
+  <a class="btn secondary" href="{{ url_for('events') }}">Back to Events</a>
+</div>
+
+<section class="panel event-summary">
+  <div><span>Event ID</span><strong>{{ event[0] }}</strong></div>
+  <div><span>Date</span><strong>{{ event[2] }}</strong></div>
+  <div><span>Time</span><strong>{{ event[3] or 'Time TBD' }}</strong></div>
+  <div><span>Meeting Point</span><strong>{{ event[4] or 'TBD' }}</strong></div>
+  <div><span>Destination</span><strong>{{ event[5] or 'TBD' }}</strong></div>
+</section>
+
+<section class="grid-two attendance-grid">
+  {% if session.access_role in ['Admin','Super Admin'] or member_attendance_allowed %}
+  <article class="panel">
+    <h2>Register Attendance</h2>
+    {% if session.access_role == 'Member' %}
+    <form method="post" class="form-card attendance-form">
+      <p>Register your attendance for this open event.</p>
+      <input type="hidden" name="member_id" value="{{ session.member_id }}">
+      <input type="hidden" name="member_name" value="{{ logged_in_user_name }}">
+      <button class="btn primary" type="submit">Register My Attendance</button>
+    </form>
+    {% else %}
+    <form method="post" class="form-card attendance-form">
+      <label>Member ID
+        <div class="member-search-row">
+          <input id="memberId" name="member_id" required readonly placeholder="Search and select a member">
+          <button type="button" class="btn secondary" onclick="openMemberSearch()">Search Member</button>
+        </div>
+      </label>
+      <label>Member Name
+        <input id="memberName" name="member_name" required>
+      </label>
+      <label>Attendance
+        <select name="attendance">
+          <option>Present</option><option>Absent</option><option>Late</option><option>Excused</option><option>Guest</option><option>Pending</option>
+        </select>
+      </label>
+      <label>Remarks
+        <textarea name="remarks" rows="3"></textarea>
+      </label>
+      <button class="btn primary" type="submit">Save Attendance</button>
+    </form>
+    {% endif %}
+  </article>
+  {% elif session.access_role == 'Member' %}
+  <article class="panel">
+    <h2>Attendance Registration Closed</h2>
+    <p>{% if (event[11] or '')|lower == 'completed' %}This event is completed. Attendance registration is no longer available.{% elif (event[11] or '')|lower == 'ongoing' %}This event is ongoing. Members cannot register attendance now; an administrator may record attendance.{% else %}Attendance registration is not available for this event status.{% endif %}</p>
+  </article>
+  {% endif %}
+
+  <article class="panel">
+    <h2>Attendance Records <span class="count-badge">{{ records|length }}</span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Member ID</th><th>Name</th><th>Status</th><th>Arrival</th></tr></thead>
+        <tbody>
+          {% for row in records %}
+          <tr><td>{{ row[2] }}</td><td><strong>{{ row[3] }}</strong></td><td><span class="badge">{{ row[4] }}</span></td><td>{{ row[5] }}</td></tr>
+          {% else %}
+          <tr><td colspan="4" class="empty">No attendance records yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+</section>
+
+<section class="panel event-status-panel">
+  <form method="post">
+    <div class="event-status-row">
+      <div>
+        <span>Event Status</span>
+          <strong>{{ event[11] or 'Open' }}</strong>
+      </div>
+      {% if session.access_role in ['Admin','Super Admin'] %}
+      <select name="event_status">
+        <option {% if event[11]=='Open' %}selected{% endif %}>Open</option>
+        <option {% if event[11]=='Scheduled' %}selected{% endif %}>Scheduled</option>
+        <option {% if event[11]=='Ongoing' %}selected{% endif %}>Ongoing</option>
+        <option {% if event[11]=='Completed' %}selected{% endif %}>Completed</option>
+        <option {% if event[11]=='Cancelled' %}selected{% endif %}>Cancelled</option>
+      </select>
+      <button class="btn primary" type="submit">Update Status</button>
+      {% endif %}
+    </div>
+  </form>
+</section>
+
+{% if session.access_role in ['Admin','Super Admin'] %}
+<section class="panel event-qr-panel">
+  <div class="qr-scanner-box">
+    <h2>Scan Member QR Code</h2>
+    <p class="qr-status" id="attendanceScannerStatus">Start the camera and scan a member QR code.</p>
+    <div id="attendanceScanner" class="attendance-qr-reader"></div>
+  </div>
+</section>
+{% endif %}
+
+<dialog id="memberSearchDialog" class="member-dialog">
+  <div class="dialog-header"><div><p class="eyebrow">SELECT MEMBER</p><h2>Search Member</h2></div><button type="button" class="dialog-close" onclick="closeMemberSearch()">×</button></div>
+  <input id="memberSearchInput" type="search" class="member-search-input" placeholder="Search by Member ID or name" oninput="filterAttendanceMembers()">
+  <div class="member-radio-list" id="memberRadioList">
+    {% for member in members %}
+    <label class="member-radio-row" data-search="{{ (member[0]|string ~ ' ' ~ member[1]|string)|lower }}">
+      <input type="radio" name="selected_member" value="{{ member[0] }}" data-name="{{ member[1] }}">
+      <span><strong>{{ member[0] }}</strong><small>{{ member[1] }}</small></span>
+    </label>
+    {% endfor %}
+  </div>
+  <div class="actions"><button type="button" class="btn primary" onclick="confirmMemberSelection()">Select Member</button><button type="button" class="btn secondary" onclick="closeMemberSearch()">Cancel</button></div>
+</dialog>
+
+<script src="{{ url_for('static', filename='vendor/html5-qrcode.min.js') }}"></script>
+<script>
+function openMemberSearch(){
+  document.getElementById('memberSearchInput').value='';
+  filterAttendanceMembers();
+  document.getElementById('memberSearchDialog').showModal();
+}
+function closeMemberSearch(){document.getElementById('memberSearchDialog').close()}
+function filterAttendanceMembers(){
+  const query=document.getElementById('memberSearchInput').value.toLowerCase();
+  document.querySelectorAll('.member-radio-row').forEach(row=>{
+    row.style.display=row.dataset.search.includes(query)?'flex':'none';
+  });
+}
+function confirmMemberSelection(){
+  const selected=document.querySelector('input[name="selected_member"]:checked');
+  if(!selected){alert('Please select a member first.');return}
+  document.getElementById('memberId').value=selected.value;
+  document.getElementById('memberName').value=selected.dataset.name;
+  closeMemberSearch();
+}
+
+const scanAttendanceUrl={{ url_for('scan_member_attendance', event_id=event[0])|tojson }};
+let attendanceQrScanner=null;
+let attendanceScanSubmitted=false;
+
+function startAttendanceScanner(){
+  const status=document.getElementById('attendanceScannerStatus');
+  if(typeof Html5QrcodeScanner==='undefined'){
+    status.textContent='QR scanner library is unavailable. Check the local html5-qrcode bundle.';
+    return;
+  }
+  if(attendanceQrScanner)return;
+
+  attendanceQrScanner=new Html5QrcodeScanner('attendanceScanner',{
+    fps:10,
+    qrbox:{width:250,height:250},
+    rememberLastUsedCamera:true,
+    supportedScanTypes:[Html5QrcodeScanType.SCAN_TYPE_CAMERA]
+  },false);
+  attendanceQrScanner.render(onAttendanceQrDecoded,()=>{});
+  status.textContent='Choose a camera and scan the member QR code.';
+}
+
+async function onAttendanceQrDecoded(decodedText){
+  if(attendanceScanSubmitted)return;
+  const memberId=decodedText.trim();
+  if(!/^VMC-\d{4}-\d{4}$/.test(memberId)){
+    document.getElementById('attendanceScannerStatus').textContent='QR code is not a valid member ID. Scan a member QR code.';
+    return;
+  }
+
+  attendanceScanSubmitted=true;
+  document.getElementById('attendanceScannerStatus').textContent='Member QR code detected. Recording attendance…';
+  try{
+    await attendanceQrScanner.clear();
+    const form=new FormData();
+    form.append('member_id',memberId);
+    const response=await fetch(scanAttendanceUrl,{method:'POST',body:form,redirect:'follow'});
+    if(response.redirected){
+      window.location.assign(response.url);
+      return;
+    }
+    window.location.reload();
+  }catch(error){
+    attendanceScanSubmitted=false;
+    document.getElementById('attendanceScannerStatus').textContent='Could not record attendance: '+error.message;
+  }
+}
+
+function stopAttendanceScanner(){
+  if(attendanceQrScanner){
+    attendanceQrScanner.clear().catch(()=>{});
+    attendanceQrScanner=null;
+  }
+}
+
+window.addEventListener('pagehide',stopAttendanceScanner);
+startAttendanceScanner();
+</script>
+{% endblock %}

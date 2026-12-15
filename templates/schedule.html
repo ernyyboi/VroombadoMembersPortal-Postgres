@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}Events History - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">EVENT HISTORY</p><h1>Events History</h1></div>{% if session.access_role in ['Admin','Super Admin'] %}<a class="btn primary" href="{{ url_for('create_event') }}">Create Event</a>{% endif %}</div>
+<div class="timeline">
+{% for row in events %}
+  <article>
+    <div class="date"><strong>{{ row[2][-2:] }}</strong><span>{{ row[2][5:7] }}/{{ row[2][:4][-2:] }}</span></div>
+    <div class="timeline-content">
+      <div class="timeline-title"><h2>{{ row[1] }}</h2><span class="badge">{{ row[11] or 'Scheduled' }}</span></div>
+      <p><b>{{ row[3] or 'Time TBD' }}</b> · {{ row[4] or 'Meeting point TBD' }} → {{ row[5] or 'Destination TBD' }}</p>
+      {% if row[10] %}<p>{{ row[10] }}</p>{% endif %}
+      <div class="history-attendees"><span>Attendees</span><strong>{{ row[14] if row|length > 14 else 0 }}</strong></div>
+    </div>
+  </article>
+{% else %}
+  <p class="empty">No event history.</p>
+{% endfor %}
+</div>
+{% endblock %}

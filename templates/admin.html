@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Admin - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">ACCOUNT MANAGEMENT</p><h1>Admin</h1></div></div>
+<section class="grid-two">
+  <article class="panel">
+    <h2>Create or Update Account</h2>
+    <form method="post" class="form-card">
+      <div class="form-grid">
+        <label>Member<select name="member_id"><option value="">Select Member</option>{% for row in members %}<option value="{{ row[0] }}">{{ row[0] }} - {{ row[1] }}</option>{% endfor %}</select></label>
+        <label>Access Role<select name="access_role"><option>Member</option><option>Admin</option>{% if is_super_admin %}<option>Super Admin</option>{% endif %}</select></label>
+        <label>Username<input name="username" required></label>
+        <label>Password<input type="password" name="password" required></label>
+      </div>
+      <div class="actions"><button class="btn primary">Save Account</button></div>
+    </form>
+  </article>
+  <article class="panel">
+    <h2>Accounts</h2>
+    <div class="table-wrap"><table><thead><tr><th>Member ID</th><th>Username</th><th>Role</th><th>Active</th></tr></thead><tbody>{% for row in accounts %}<tr><td>{{ row[0] }}</td><td>{{ row[1] }}</td><td>{{ row[3] }}</td><td>{{ row[4] }}</td></tr>{% else %}<tr><td colspan="4" class="empty">No accounts.</td></tr>{% endfor %}</tbody></table></div>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">CLUB OVERVIEW</p><h1>Dashboard</h1></div></div>
+{% if session.access_role != 'Member' %}
+<section class="cards">
+  <article><span>Total Members</span><strong>{{ member_count }}</strong></article>
+  <article><span>Active Members</span><strong>{{ active_count }}</strong></article>
+  <article><span>Total Events</span><strong>{{ event_count }}</strong></article>
+  <article><span>Scheduled Events</span><strong>{{ upcoming_count }}</strong></article>
+</section>
+
+<section class="panel recent-members-panel">
+  <h2>Recent Members</h2>{% if recent_members %}<div class="table-wrap"><table><thead><tr><th>Member ID</th><th>Name</th><th>Status</th></tr></thead><tbody>{% for row in recent_members %}<tr><td>{{ row[0] }}</td><td>{{ row[1] }}</td><td><span class="badge">{{ row[9] }}</span></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No members registered yet.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if session.access_role == 'Member' and own_expirations %}
+<section class="panel expiration-warnings"><h2>OR and License Warnings</h2>{% for warning in own_expirations %}<div class="expiration-warning {{ warning.state|lower|replace(' ', '-') }}"><strong>{{ warning.label }}</strong>{% if warning.date %}<span>{{ warning.date }} · {{ 'Expired' if warning.days < 0 else warning.days|string + ' days left' }}</span>{% else %}<span>No expiration date set</span>{% endif %}</div>{% endfor %}</section>
+{% endif %}
+
+<section class="grid-two schedule-announcements-grid">
+<article class="panel"><h2>Upcoming Schedule</h2>{% if upcoming_events %}<div class="schedule-list">{% for row in upcoming_events %}<div><div class="date"><strong>{{ row[2][-2:] }}</strong><span>{{ row[2][5:7] }}</span></div><div><b>{{ row[1] }}</b><small>{{ row[2] }} · {{ row[3] or 'Time TBD' }}</small></div></div>{% endfor %}</div>{% else %}<p class="empty">No upcoming events.</p>{% endif %}</article>
+<article class="panel announcement-panel dashboard-announcement-panel">
+  <h2>Announcements</h2>
+  {% if can_post_announcements %}
+  <form method="post" action="{{ url_for('dashboard') }}" class="form-grid announcement-form">
+    <label>Title *<input name="title" maxlength="100" required></label>
+    <label class="span-2">Announcement *<textarea name="message" rows="3" maxlength="1000" required></textarea></label>
+    <div class="actions span-2"><button class="btn primary" type="submit">Post Announcement</button></div>
+  </form>
+  {% endif %}
+  <div class="announcement-list">{% for row in announcements %}<article><div><h3>{{ row[2] }}</h3><small>Posted {{ row[4] }}{% if row[1] %} by {{ row[1] }}{% endif %}</small></div><p>{{ row[3] }}</p></article>{% else %}<p class="empty">No announcements yet.</p>{% endfor %}</div>
+</article>
+</section>
+
+<section class="panel birthday-panel">
+  <h2>Birthdays in {{ current_month_name }}</h2>
+  {% if birthdays_by_month %}
+  <div class="birthday-grid"><article><h3>{{ current_month_name }}</h3><ul>{% for person in birthdays_by_month %}<li><strong>{{ person.day }} — {{ person.name }}</strong><small>{{ person.id }}</small></li>{% endfor %}</ul></article></div>
+  {% else %}<p class="empty">No birthdays in {{ current_month_name }}.</p>{% endif %}
+</section>
+{% endblock %}

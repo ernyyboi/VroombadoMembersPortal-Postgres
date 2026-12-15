@@ -1,0 +1,298 @@
+{% extends 'base.html' %}
+{% block title %}Merchandise - Vroombado Moto Club{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">CLUB MERCHANDISE</p><h1>Merchandise</h1></div>{% if session.access_role in ['Admin','Super Admin'] %}<button type="button" class="btn primary" onclick="openMerchDialog('create')">Add Merchandise</button>{% elif session.access_role == 'Member' %}<button type="button" class="btn primary" onclick="openCheckoutSlip()">Checkout Summary</button>{% endif %}</div>
+
+{% if session.access_role == 'Member' %}
+{% set receipt = namespace(total=0) %}
+{% for payment in payments %}{% set receipt.total = receipt.total + (payment[6]|float) %}{% endfor %}
+<dialog id="checkoutSlipDialog" class="member-dialog checkout-slip-dialog">
+  <div class="dialog-header"><div><p class="eyebrow">VROOMBADO MOTO CLUB</p><h2>Merchandise Order Slip</h2><small>{{ session.username or session.member_id }} · {{ session.member_id }}</small></div><button type="button" class="dialog-close" onclick="closeCheckoutSlip()" aria-label="Close">&times;</button></div>
+  <section id="checkoutSlip" class="checkout-slip">
+    <div class="checkout-slip-brand"><strong>VROOMBADO MOTO CLUB</strong><span>MERCHANDISE ORDER SLIP</span></div>
+    <p><strong>Member:</strong> {{ session.username or session.member_id }} <span class="receipt-member-id">({{ session.member_id }})</span></p>
+    <div class="table-wrap">
+      <table id="checkoutSlipTable"><thead><tr><th>Merchandise</th><th>Qty</th><th>Purchase Date</th><th>Status</th><th>Amount</th></tr></thead><tbody>
+      {% for payment in payments %}
+        <tr><td>{{ payment[4] }}</td><td>{{ payment[5] }}</td><td>{{ payment[11] or '-' }}</td><td>{{ payment[8] or '-' }}</td><td>&#8369;{{ '%.2f'|format(payment[6]|float) }}</td></tr>
+      {% else %}
+        <tr><td colspan="5" class="empty">No merchandise purchases yet.</td></tr>
+      {% endfor %}
+      </tbody><tfoot><tr><th colspan="4">Total Amount</th><th>&#8369;{{ '%.2f'|format(receipt.total) }}</th></tr></tfoot></table>
+    </div>
+    <p class="receipt-note">Keep this order slip for your records.</p>
+  </section>
+  <div class="actions checkout-slip-actions"><button type="button" class="btn primary" onclick="downloadCheckoutSlip()" {% if not payments %}disabled{% endif %}>Save Order Slip as Image</button><button type="button" class="btn secondary" onclick="closeCheckoutSlip()">Close</button></div>
+</dialog>
+<script>
+function openCheckoutSlip(){document.getElementById('checkoutSlipDialog').showModal()}
+function closeCheckoutSlip(){document.getElementById('checkoutSlipDialog').close()}
+function downloadCheckoutSlip(){
+  const table=document.getElementById('checkoutSlipTable');
+  const rows=Array.from(table.tBodies[0].rows).filter(row=>row.cells.length===5).map(row=>Array.from(row.cells,cell=>cell.textContent.trim()));
+  const total=table.tFoot.rows[0].cells[1].textContent.trim();
+  const width=1000,rowHeight=70,top=250,height=top+rows.length*rowHeight+150;
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#ffffff';ctx.fillRect(0,0,width,height);
+  ctx.fillStyle='#17324d';ctx.fillRect(0,0,width,150);
+  ctx.fillStyle='#ffffff';ctx.font='bold 34px Arial';ctx.fillText('VROOMBADO MOTO CLUB',55,62);
+  ctx.font='20px Arial';ctx.fillText('MERCHANDISE ORDER SLIP',55,104);
+  ctx.fillStyle='#243447';ctx.font='20px Arial';
+  const member=document.querySelector('#checkoutSlip > p').textContent.trim();ctx.fillText(member,55,195);
+  const columns=[55,420,515,700,835];
+  ctx.fillStyle='#edf3f8';ctx.fillRect(40,220,width-80,48);
+  ctx.fillStyle='#17324d';ctx.font='bold 16px Arial';['Merchandise','Qty','Purchase Date','Status','Amount'].forEach((label,index)=>ctx.fillText(label,columns[index],251));
+  ctx.font='16px Arial';
+  rows.forEach((row,index)=>{const y=top+index*rowHeight+48;if(index%2===0){ctx.fillStyle='#f7f9fc';ctx.fillRect(40,y-35,width-80,rowHeight)}ctx.fillStyle='#243447';row.forEach((value,column)=>ctx.fillText(value.length>32?value.slice(0,29)+'...':value,columns[column],y))});
+  const totalY=top+rows.length*rowHeight+30;ctx.strokeStyle='#cbd6e1';ctx.beginPath();ctx.moveTo(40,totalY-25);ctx.lineTo(width-40,totalY-25);ctx.stroke();
+  ctx.fillStyle='#17324d';ctx.font='bold 23px Arial';ctx.fillText('TOTAL AMOUNT',55,totalY+15);ctx.textAlign='right';ctx.fillText(total,width-55,totalY+15);ctx.textAlign='left';
+  ctx.fillStyle='#718096';ctx.font='15px Arial';ctx.fillText('Keep this order slip for your records.',55,height-35);
+  const link=document.createElement('a');link.download='bigbike-order-slip.png';link.href=canvas.toDataURL('image/png');link.click();
+}
+</script>
+{% endif %}
+
+<form method="get" action="{{ url_for('merch') }}" class="search merch-search">
+  <input type="search" name="q" value="{{ query }}" placeholder="Search merchandise by name, ID, or status">
+  <button class="btn primary" type="submit">Search</button>
+  {% if query %}<a class="btn secondary" href="{{ url_for('merch') }}">Clear</a>{% endif %}
+</form>
+
+<div class="merch-grid">
+{% for item in merchandise %}
+  <article class="merch-card">
+    {% if item[4] %}<button type="button" class="merch-photo-button" onclick="openMerchPhoto('{{ item[4] }}')"><img src="{{ item[4] }}" alt="{{ item[1] }}" class="merch-photo"></button>{% else %}<div class="merch-photo merch-placeholder">BB</div>{% endif %}
+    <h2>{{ item[1] }}</h2>
+    <p>{{ item[2] or 'No description.' }}</p>
+    <strong class="merch-price">₱{{ item[3] }}</strong>
+    <div class="merch-status merch-status-{{ item[8]|lower|replace(' ', '-') }}"><strong>{{ item[8] or 'Available' }}</strong></div>
+    {% if item[8] == 'Coming Soon' and item[9] %}<div class="merch-available-date"><small>Available Date: {{ item[9] }}</small></div>{% endif %}
+    {% if item[5] %}<div class="qr-preview"><span>Choose a Barcode to Scan or Zoom</span><button type="button" class="btn secondary small-btn" onclick="openPaymentQrCamera()">Scan Barcode with Camera</button><div class="qr-gallery">{% for qr in item[5].split('||') %}{% if qr %}<button type="button" class="qr-thumb" onclick="openQrZoom('{{ qr }}')"><img src="{{ qr }}" alt="Payment Barcode"></button>{% endif %}{% endfor %}</div></div>{% endif %}
+    {% if session.access_role in ['Admin','Super Admin'] %}
+      <div class="actions"><button type="button" class="btn secondary small-btn" onclick="openMerchDialog('edit','{{ item[0] }}','{{ item[1]|e }}','{{ item[2]|e }}','{{ item[3] }}','{{ item[6] }}','{{ item[8] or 'Available' }}','{{ item[9] or '' }}')">Edit</button><form method="post" onsubmit="return confirm('Delete this merchandise?')"><input type="hidden" name="action" value="delete"><input type="hidden" name="merch_id" value="{{ item[0] }}"><button class="btn danger small-btn">Delete</button></form></div>
+    {% else %}
+      {% if item[8] in ['Available', 'Coming Soon'] %}
+      <form method="post" action="{{ url_for('purchase_merch', merch_id=item[0]) }}" enctype="multipart/form-data" class="purchase-form">
+        <label>Quantity<input type="number" name="quantity" value="1" min="1"></label>
+        <label>Payment Method<select name="payment_method" onchange="updatePaymentFields(this.form)"><option>Cash</option><option>GCash</option><option>Online Payment</option></select></label>
+        <label>Reference / Transaction Number (optional)<input name="reference" placeholder="Reference number"></label>
+        <label>Payment Screenshot (GCash/Online)<input type="file" name="proof_photo" accept="image/png,image/jpeg,image/webp"></label>
+        <button class="btn primary" type="button" onclick="openPurchaseCheckout(this.form)">Checkout</button>
+      </form>
+      {% else %}
+      <form class="purchase-form" onsubmit="return false">
+        <label>Quantity<input type="number" value="1" min="1" disabled></label>
+        <label>Payment Method<select disabled><option>Cash</option><option>GCash</option><option>Online Payment</option></select></label>
+        <label>Reference / Transaction Number (optional)<input placeholder="Reference number" disabled></label>
+        <label>Payment Screenshot (GCash/Online)<input type="file" accept="image/png,image/jpeg,image/webp" disabled></label>
+        <button class="btn secondary" type="button" disabled>Checkout</button>
+      </form>
+      {% endif %}
+    {% endif %}
+  </article>
+{% else %}
+  <p class="empty">No available merchandise.</p>
+{% endfor %}
+</div>
+
+{% if session.access_role == 'Member' %}
+<dialog id="purchaseCheckoutDialog" class="member-dialog purchase-checkout-dialog">
+  <div class="dialog-header"><div><p class="eyebrow">CHECKOUT REVIEW</p><h2>Confirm Your Purchase</h2></div><button type="button" class="dialog-close" onclick="closePurchaseCheckout()" aria-label="Close">&times;</button></div>
+  <div class="purchase-checkout-summary">
+    <div><span>Merchandise</span><strong id="checkoutMerchName">-</strong></div>
+    <div><span>Quantity</span><strong id="checkoutQuantity">-</strong></div>
+    <div><span>Payment Method</span><strong id="checkoutPaymentMethod">-</strong></div>
+    <div><span>Reference Number</span><strong id="checkoutReference">-</strong></div>
+    <div class="purchase-checkout-total"><span>Total Amount</span><strong id="checkoutTotal">&#8369;0.00</strong></div>
+  </div>
+  <div class="purchase-proof-preview"><strong>Proof of Payment</strong><div id="checkoutProofEmpty">No proof image selected.</div><img id="checkoutProofImage" alt="Payment proof preview" hidden></div>
+  <p class="checkout-confirm-note">Review the details above, then submit your payment.</p>
+  <div class="actions purchase-checkout-actions"><button type="button" class="btn primary" onclick="submitPurchaseCheckout()">Submit Payment</button><button type="button" class="btn secondary" onclick="closePurchaseCheckout()">Back to Edit</button></div>
+</dialog>
+<script>
+let activePurchaseForm=null;
+let checkoutProofUrl=null;
+function updatePaymentFields(form){
+  const isCash=form.querySelector('[name="payment_method"]').value.toLowerCase()==='cash';
+  form.querySelector('[name="reference"]').disabled=isCash;
+  form.querySelector('[name="proof_photo"]').disabled=isCash;
+}
+document.querySelectorAll('.purchase-form').forEach(form=>{
+  if(form.querySelector('[name="payment_method"]'))updatePaymentFields(form);
+});
+function openPurchaseCheckout(form){
+  if(!form.reportValidity())return;
+  activePurchaseForm=form;
+  const card=form.closest('.merch-card');
+  const quantity=Math.max(1,parseInt(form.querySelector('[name="quantity"]').value,10)||1);
+  const price=parseFloat((card.querySelector('.merch-price').textContent||'').replace(/[^\d.-]/g,''))||0;
+  document.getElementById('checkoutMerchName').textContent=card.querySelector('h2').textContent.trim();
+  document.getElementById('checkoutQuantity').textContent=quantity;
+  document.getElementById('checkoutPaymentMethod').textContent=form.querySelector('[name="payment_method"]').value;
+  const isCash=form.querySelector('[name="payment_method"]').value.toLowerCase()==='cash';
+  document.getElementById('checkoutReference').textContent=isCash?'Not applicable for cash':form.querySelector('[name="reference"]').value.trim()||'Not provided';
+  document.getElementById('checkoutTotal').textContent='₱'+(price*quantity).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const proof=form.querySelector('[name="proof_photo"]').files[0];
+  const image=document.getElementById('checkoutProofImage');
+  const empty=document.getElementById('checkoutProofEmpty');
+  if(checkoutProofUrl){URL.revokeObjectURL(checkoutProofUrl);checkoutProofUrl=null}
+  if(proof&&!isCash){checkoutProofUrl=URL.createObjectURL(proof);image.src=checkoutProofUrl;image.hidden=false;empty.hidden=true}
+  else{image.removeAttribute('src');image.hidden=true;empty.hidden=false;empty.textContent=isCash?'Not required for cash payments.':'No proof image selected.'}
+  document.getElementById('purchaseCheckoutDialog').showModal();
+}
+function closePurchaseCheckout(){document.getElementById('purchaseCheckoutDialog').close()}
+function submitPurchaseCheckout(){
+  if(!activePurchaseForm||!activePurchaseForm.reportValidity())return;
+  downloadPaymentSlip();
+  if(typeof activePurchaseForm.requestSubmit==='function')activePurchaseForm.requestSubmit();
+  else activePurchaseForm.submit();
+}
+function downloadPaymentSlip(){
+  const form=activePurchaseForm;
+  const image=document.getElementById('checkoutProofImage');
+  const proofReady=!image.hidden&&image.complete&&image.naturalWidth>0;
+  const canvas=document.createElement('canvas');
+  canvas.width=1000;canvas.height=proofReady?900:700;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#17324d';ctx.fillRect(0,0,canvas.width,145);
+  ctx.fillStyle='#fff';ctx.font='bold 34px Arial';ctx.fillText('VROOMBADO MOTO CLUB',55,62);
+  ctx.font='20px Arial';ctx.fillText('MERCHANDISE PAYMENT SLIP',55,105);
+  const card=form.closest('.merch-card');
+  const quantity=Math.max(1,parseInt(form.querySelector('[name="quantity"]').value,10)||1);
+  const paymentMethod=form.querySelector('[name="payment_method"]').value;
+  const reference=form.querySelector('[name="reference"]').disabled?'Not applicable for cash':form.querySelector('[name="reference"]').value.trim()||'Not provided';
+  const total=document.getElementById('checkoutTotal').textContent.trim();
+  const purchaseDate=new Date().toLocaleString();
+  const details=[
+    ['Merchandise',card.querySelector('h2').textContent.trim()],
+    ['Quantity',String(quantity)],
+    ['Payment Method',paymentMethod],
+    ['Reference Number',reference],
+    ['Payment Date',purchaseDate]
+  ];
+  let y=205;
+  details.forEach(([label,value])=>{
+    ctx.fillStyle='#718096';ctx.font='16px Arial';ctx.fillText(label.toUpperCase(),55,y);
+    ctx.fillStyle='#243447';ctx.font='bold 21px Arial';
+    let display=value;
+    while(ctx.measureText(display).width>850&&display.length>4)display=display.slice(0,-4)+'...';
+    ctx.fillText(display,55,y+31);y+=78;
+  });
+  ctx.strokeStyle='#cbd6e1';ctx.beginPath();ctx.moveTo(55,y-15);ctx.lineTo(945,y-15);ctx.stroke();
+  ctx.fillStyle='#17324d';ctx.font='bold 25px Arial';ctx.fillText('TOTAL AMOUNT',55,y+28);
+  ctx.textAlign='right';ctx.fillText(total,945,y+28);ctx.textAlign='left';
+  if(proofReady){
+    ctx.fillStyle='#718096';ctx.font='bold 16px Arial';ctx.fillText('PROOF OF PAYMENT',55,650);
+    const maxWidth=880,maxHeight=190,scale=Math.min(maxWidth/image.naturalWidth,maxHeight/image.naturalHeight,1);
+    const proofWidth=image.naturalWidth*scale,proofHeight=image.naturalHeight*scale;
+    ctx.drawImage(image,55,675,proofWidth,proofHeight);
+  }else if(paymentMethod.toLowerCase()==='cash'){
+    ctx.fillStyle='#718096';ctx.font='16px Arial';ctx.fillText('Proof of payment: Not required for cash.',55,650);
+  }
+  ctx.fillStyle='#718096';ctx.font='14px Arial';ctx.fillText('Keep this slip for your records.',55,canvas.height-30);
+  const link=document.createElement('a');
+  link.download='vroombado-merch-payment-slip_'+new Date().toISOString().slice(0,10)+'.png';
+  link.href=canvas.toDataURL('image/png');link.click();
+}
+document.getElementById('purchaseCheckoutDialog').addEventListener('close',()=>{
+  if(checkoutProofUrl){URL.revokeObjectURL(checkoutProofUrl);checkoutProofUrl=null}
+  document.getElementById('checkoutProofImage').removeAttribute('src');
+  activePurchaseForm=null;
+});
+</script>
+{% endif %}
+
+{% if total_pages > 1 %}
+<div class="pagination">
+  {% if page > 1 %}<a class="btn secondary" href="{{ url_for('merch', q=query, page=page-1) }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ total_pages }}</span>
+  {% if page < total_pages %}<a class="btn primary" href="{{ url_for('merch', q=query, page=page+1) }}">Next</a>{% endif %}
+</div>
+{% endif %}
+
+{% if session.access_role in ['Admin','Super Admin'] %}
+<dialog id="merchDialog" class="member-dialog">
+  <form id="merchForm" method="post" enctype="multipart/form-data">
+    <div class="dialog-header"><div><p class="eyebrow">MERCHANDISE</p><h2 id="merchDialogTitle">Add Merchandise</h2></div><button type="button" class="dialog-close" onclick="closeMerchDialog()">×</button></div>
+    <input type="hidden" name="action" id="merchAction" value="create">
+    <input type="hidden" name="merch_id" id="merchId">
+    <div class="form-grid">
+      <label>Merchandise Name *<input name="name" id="merchName" required></label>
+      <label>Price *<input name="price" id="merchPrice" required placeholder="0.00"></label>
+      <label class="span-2">Description<textarea name="description" id="merchDescription" rows="3"></textarea></label>
+      <label>Availability<select name="available" id="merchAvailable"><option>Yes</option><option>No</option></select></label>
+      <label>Merchandise Photo<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
+      <label>Replacement Payment Barcode Photos (multiple)<input type="file" name="qr_codes" accept="image/png,image/jpeg,image/webp" multiple></label>
+      <label><input type="checkbox" name="clear_qr_codes" value="Yes"> Remove all existing payment barcodes</label>
+      <label>Merchandise Status<select name="status" id="merchStatus"><option>Available</option><option>Coming Soon</option><option>Not Available</option></select></label>
+      <label>Available Date<input type="date" name="available_date" id="merchAvailableDate"></label>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit">Save Merchandise</button><button type="button" class="btn secondary" onclick="closeMerchDialog()">Cancel</button></div>
+  </form>
+</dialog>
+<script>
+function openMerchDialog(action,id,name,description,price,available,status,availableDate){
+ document.getElementById('merchAction').value=action||'create';document.getElementById('merchId').value=id||'';document.getElementById('merchName').value=name||'';document.getElementById('merchDescription').value=description||'';document.getElementById('merchPrice').value=price||'';document.getElementById('merchAvailable').value=available||'Yes';document.getElementById('merchStatus').value=status||'Available';document.getElementById('merchAvailableDate').value=availableDate||'';const clearQr=document.querySelector('[name="clear_qr_codes"]');if(clearQr)clearQr.checked=false;const qrInput=document.querySelector('[name="qr_codes"]');if(qrInput)qrInput.value='';document.getElementById('merchDialogTitle').textContent=action==='edit'?'Edit Merchandise':'Add Merchandise';document.getElementById('merchDialog').showModal();
+}
+function closeMerchDialog(){document.getElementById('merchDialog').close()}
+</script>
+{% endif %}
+
+<dialog id="qrZoomDialog" class="member-dialog qr-zoom-dialog">
+  <div class="dialog-header"><div><p class="eyebrow">PAYMENT BARCODE</p><h2>Scan or Zoom Barcode</h2></div><button type="button" class="dialog-close" onclick="closeQrZoom()">×</button></div>
+  <div class="qr-zoom-stage"><img id="qrZoomImage" src="" alt="Payment Barcode" onclick="toggleQrZoom()" title="Click to zoom"><video id="paymentQrVideo" autoplay muted playsinline style="display:none;width:min(460px,80vw);max-height:460px"></video></div>
+  <div id="paymentQrStatus" class="qr-status">Use the device camera to scan the payment barcode.</div>
+  <div class="actions"><button type="button" class="btn primary" onclick="zoomQrIn()">Zoom In</button><button type="button" class="btn secondary" onclick="zoomQrOut()">Zoom Out</button><button type="button" class="btn secondary" onclick="closeQrZoom()">Close</button></div>
+</dialog>
+<script>
+let qrScale=1;
+function openQrZoom(src){qrScale=1;const img=document.getElementById('qrZoomImage');img.src=src;img.style.width='min(460px,80vw)';img.style.transform='scale(1)';document.getElementById('qrZoomDialog').showModal()}
+function closeQrZoom(){document.getElementById('qrZoomDialog').close()}
+function toggleQrZoom(){qrScale=qrScale>1?1:2;document.getElementById('qrZoomImage').style.transform='scale('+qrScale+')'}
+function zoomQrIn(){qrScale=Math.min(4,qrScale+.25);document.getElementById('qrZoomImage').style.transform='scale('+qrScale+')'}
+function zoomQrOut(){qrScale=Math.max(.5,qrScale-.25);document.getElementById('qrZoomImage').style.transform='scale('+qrScale+')'}
+</script>
+
+<dialog id="merchPhotoDialog" class="member-dialog merch-photo-dialog">
+  <div class="dialog-header"><div><p class="eyebrow">MERCHANDISE PHOTO</p><h2>View Merchandise</h2></div><button type="button" class="dialog-close" onclick="closeMerchPhoto()">×</button></div>
+  <img id="merchPhotoZoomImage" src="" alt="Merchandise Photo" onclick="toggleMerchPhotoZoom()" title="Click to zoom">
+  <div class="actions"><button type="button" class="btn primary" onclick="zoomMerchPhotoIn()">Zoom In</button><button type="button" class="btn secondary" onclick="zoomMerchPhotoOut()">Zoom Out</button></div>
+</dialog>
+<script>
+let merchPhotoScale=1;
+function openMerchPhoto(src){merchPhotoScale=1;const img=document.getElementById('merchPhotoZoomImage');img.src=src;img.style.transform='scale(1)';document.getElementById('merchPhotoDialog').showModal()}
+function closeMerchPhoto(){document.getElementById('merchPhotoDialog').close()}
+function toggleMerchPhotoZoom(){merchPhotoScale=merchPhotoScale>1?1:2;document.getElementById('merchPhotoZoomImage').style.transform='scale('+merchPhotoScale+')'}
+function zoomMerchPhotoIn(){merchPhotoScale=Math.min(4,merchPhotoScale+.25);document.getElementById('merchPhotoZoomImage').style.transform='scale('+merchPhotoScale+')'}
+function zoomMerchPhotoOut(){merchPhotoScale=Math.max(.5,merchPhotoScale-.25);document.getElementById('merchPhotoZoomImage').style.transform='scale('+merchPhotoScale+')'}
+</script>
+<script>
+let paymentQrStream=null;
+let paymentQrDetector=null;
+function openPaymentQrCamera(){
+  const dialog=document.getElementById('qrZoomDialog');
+  dialog.showModal();
+  startPaymentQrCamera();
+}
+async function startPaymentQrCamera(){
+  const video=document.getElementById('paymentQrVideo');
+  const status=document.getElementById('paymentQrStatus');
+  if(!('BarcodeDetector' in window)){status.textContent='Barcode camera scanning requires Microsoft Edge or Chrome.';return}
+  try{
+    paymentQrDetector=new BarcodeDetector({formats:['qr_code','code_128','ean_13','ean_8','codabar','itf','upc_a','upc_e','data_matrix','pdf417','aztec']});
+    paymentQrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+    video.srcObject=paymentQrStream;video.style.display='block';document.getElementById('qrZoomImage').style.display='none';await video.play();status.textContent='Camera active. Point it at the payment barcode.';scanPaymentQrFrame(video,status);
+  }catch(error){status.textContent='Camera unavailable: '+error.message}
+}
+async function scanPaymentQrFrame(video,status){
+  if(!paymentQrDetector)return;
+  try{const codes=await paymentQrDetector.detect(video);if(codes&&codes.length){const payload=codes[0].rawValue.trim();status.textContent='Payment barcode detected: '+payload;if(/^https?:\/\//i.test(payload)){const link=document.createElement('a');link.href=payload;link.target='_blank';link.rel='noopener';link.textContent='Open payment barcode link';status.appendChild(document.createTextNode(' '));status.appendChild(link)}return}}catch(error){}
+  requestAnimationFrame(()=>scanPaymentQrFrame(video,status));
+}
+function closeQrZoom(){
+  if(paymentQrStream){paymentQrStream.getTracks().forEach(track=>track.stop());paymentQrStream=null}
+  document.getElementById('qrZoomDialog').close();
+}
+</script>
+{% endblock %}

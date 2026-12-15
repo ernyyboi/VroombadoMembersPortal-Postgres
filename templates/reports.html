@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block title %}Reports - {{ system_branding.system_name }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div><p class="eyebrow">SYSTEM REPORTS</p><h1>Reports</h1></div>
+  <div class="actions report-page-actions"><a class="btn primary" href="{{ url_for('export_report', report_key='all', event_id=event_id) }}">Export All to Excel</a><button class="btn secondary" type="button" onclick="window.print()">Print Reports</button></div>
+</div>
+
+<nav class="report-nav" aria-label="Report sections">
+  {% for section in report_sections %}<a href="#{{ section.id }}">{{ section.title }} <span>{{ section.count }}</span></a>{% endfor %}
+</nav>
+
+<div class="report-counts">
+  {% for section in report_sections %}
+  <a class="panel report-count-card" href="#{{ section.id }}"><span>{{ section.title }}</span><strong>{{ section.count }}</strong><small>Total records</small></a>
+  {% endfor %}
+</div>
+
+{% for section in report_sections %}
+<section class="panel report-section" id="{{ section.id }}">
+  {% if section.key == 'attendance' %}
+  <form class="report-filter-form" method="get" action="{{ url_for('reports') }}#attendance-report">
+    <h3>Filter attendance</h3>
+    <div class="form-grid">
+      <label>Event<select name="event_id"><option value="">All events</option>{% for event in events %}<option value="{{ event[0] }}" {% if event_id == event[0]|string %}selected{% endif %}>{{ event[1] }} ({{ event[2] }})</option>{% endfor %}</select></label>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit">Show Attendance</button><a class="btn secondary" href="{{ url_for('reports') }}#attendance-report">All Events</a></div>
+  </form>
+  {% endif %}
+  <div class="report-heading"><h2>{{ section.title }}</h2><div class="report-heading-actions">{% if section.total_sales is defined %}<strong class="report-sales-total">Paid sales: {{ '%.2f'|format(section.total_sales) }}</strong>{% endif %}<span class="badge">Total: {{ section.count }}</span><a class="btn secondary small-btn" href="{{ url_for('export_report', report_key=section.key, event_id=event_id) }}">Export Excel</a></div></div>
+  <div class="table-wrap report-table-wrap">
+    <table class="report-table">
+      <thead><tr>{% for header in section.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in section.rows %}
+        <tr>{% for value in row %}<td>{{ value if value not in (none, '') else '—' }}</td>{% endfor %}</tr>
+        {% else %}
+        <tr><td class="empty" colspan="{{ section.headers|length }}">No {{ section.title|lower }} records.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

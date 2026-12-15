@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}Community Chat - {{ system_branding.system_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">MEMBER COMMUNICATION</p><h1>Community Chat</h1></div></div>
+<div class="alert chat-guidelines"><strong>IMPORTANT:</strong> This chat room is for all members. Please be respectful. Any inappropriate behavior will not be tolerated.</div>
+<section class="panel chat-panel">
+  <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+  <form id="chatForm" class="chat-form" method="post" action="{{ url_for('chat_room') }}">
+    <input id="chatInput" name="message" maxlength="500" autocomplete="off" placeholder="Type a message..." required>
+    <button class="btn primary" type="submit">Send</button>
+  </form>
+</section>
+<script>
+const currentMemberId={{ session.member_id|tojson }};
+async function loadChat(){
+  try{
+    const response=await fetch('{{ url_for("chat_messages") }}',{cache:'no-store'});
+    if(!response.ok)return;
+    const messages=await response.json();
+    const box=document.getElementById('chatMessages');
+    box.innerHTML=messages.map(item=>{
+      const mine=item.member_id===currentMemberId?' mine':'';
+      return `<article class="chat-message${mine}"><div><strong>${escapeHtml(item.member_name)}</strong><small>${escapeHtml(item.sent_at)}</small></div><p>${escapeHtml(item.message)}</p></article>`;
+    }).join('');
+    box.scrollTop=box.scrollHeight;
+  }catch(error){console.error(error)}
+}
+function escapeHtml(value){const div=document.createElement('div');div.textContent=value||'';return div.innerHTML}
+loadChat();
+setInterval(loadChat,3000);
+</script>
+{% endblock %}

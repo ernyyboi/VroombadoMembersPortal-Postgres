@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% block title %}Events - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">CLUB ACTIVITIES</p><h1>Events</h1></div></div>
+
+<div class="profile-tabs event-tabs">
+  <button type="button" class="profile-tab {% if active_tab == 'events' %}active{% endif %}" onclick="showEventTab('events')">Events</button>
+  <button type="button" class="profile-tab {% if active_tab == 'history' %}active{% endif %}" onclick="showEventTab('history')">Event History</button>
+  {% if session.access_role in ['Admin','Super Admin'] %}
+  <button type="button" class="profile-tab {% if active_tab == 'create' %}active{% endif %}" onclick="showEventTab('create')">Create Event</button>
+  {% endif %}
+</div>
+
+<section id="events-tab" class="profile-tab-content" {% if active_tab != 'events' %}style="display:none"{% endif %}>
+  <div class="table-wrap panel"><table><thead><tr><th>Event ID</th><th>Event Name</th><th>Date</th><th>Time</th><th>Meeting Point</th><th>Destination</th><th>Event Type</th><th>Status</th>{% if session.access_role in ['Admin','Super Admin'] %}<th>Set Status</th>{% endif %}</tr></thead><tbody>
+  {% for row in events %}
+  <tr><td>{{ row[0] }}</td><td>{% if session.access_role == 'Member' and (row[11] or '')|lower == 'cancelled' %}<span class="event-link-disabled" aria-disabled="true" title="Cancelled events are unavailable">{{ row[1] }}</span>{% else %}<a class="event-link" href="{{ url_for('event_attendance', event_id=row[0]) }}"><strong>{{ row[1] }}</strong></a>{% endif %}</td><td>{{ row[2] }}</td><td>{{ row[3] or '-' }}</td><td>{{ row[4] }}</td><td>{{ row[5] }}</td><td><span class="badge">{{ row[12] or 'Club Meeting' }}</span></td><td><span class="badge">{{ row[11] or 'Open' }}</span></td>{% if session.access_role in ['Admin','Super Admin'] %}<td><form method="post" action="{{ url_for('event_status', event_id=row[0]) }}"><select name="event_status"><option {% if row[11]=='Open' or row[11]=='Scheduled' %}selected{% endif %}>Open</option><option {% if row[11]=='Scheduled' %}selected{% endif %}>Scheduled</option><option {% if row[11]=='Ongoing' %}selected{% endif %}>Ongoing</option><option {% if row[11]=='Completed' %}selected{% endif %}>Completed</option><option {% if row[11]=='Cancelled' %}selected{% endif %}>Cancelled</option></select><button class="btn secondary small-btn" type="submit">Update</button></form></td>{% endif %}</tr>
+  {% else %}<tr><td colspan="9" class="empty">No events created yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<section id="history-tab" class="profile-tab-content" {% if active_tab != 'history' %}style="display:none"{% endif %}>
+  <div class="timeline">
+  {% for row in history %}
+    <article>
+      <div class="date"><strong>{{ row[2][-2:] }}</strong><span>{{ row[2][5:7] }}/{{ row[2][:4][-2:] }}</span></div>
+      <div class="timeline-content">
+        <div class="timeline-title"><h2>{{ row[1] }}</h2><span class="badge">{{ row[11] or 'Scheduled' }}</span></div>
+        <p><b>{{ row[3] or 'Time TBD' }}</b> · {{ row[4] or 'Meeting point TBD' }} → {{ row[5] or 'Destination TBD' }}</p>
+        {% if row[10] %}<p>{{ row[10] }}</p>{% endif %}
+        <div class="history-attendees"><span>Attendees</span><strong>{{ row[14] if row|length > 14 else 0 }}</strong></div>
+      </div>
+    </article>
+  {% else %}<p class="empty">No event history.</p>{% endfor %}
+  </div>
+</section>
+
+{% if session.access_role in ['Admin','Super Admin'] %}
+<section id="create-tab" class="profile-tab-content" {% if active_tab != 'create' %}style="display:none"{% endif %}>
+  <div class="page-header"><div><p class="eyebrow">EVENT MANAGEMENT</p><h2>Create Event</h2></div><div class="member-id">Next Event ID: <strong>{{ event_id }}</strong></div></div>
+  <form class="form-card" method="post" action="{{ url_for('create_event') }}">
+    <div class="form-grid">
+      <label class="span-2">Event Name *<input name="event_name" required></label>
+      <label>Event Date *<input type="date" name="event_date" required></label>
+      <label>Start Time<input type="time" name="start_time"></label>
+      <label>Meeting Point<input name="meeting_point"></label>
+      <label>Destination<input name="destination"></label>
+      <label class="span-2">Route<textarea name="route" rows="2"></textarea></label>
+      <label>Marshal<input name="marshal"></label>
+      <label>Capacity<input type="number" min="1" name="capacity"></label>
+      <label>Weather<input name="weather"></label>
+      <label>Status<select name="status"><option>Open</option><option>Scheduled</option><option>Completed</option><option>Cancelled</option><option>Postponed</option></select></label>
+      <label>Event Type<select name="event_type"><option>Breakfast Ride</option><option>Club Meeting</option><option>Night Ride</option><option>Long Ride</option><option>Charity Ride</option><option>Training Ride</option><option>Social Event</option><option>Other</option></select></label>
+      <label class="span-2">Description<textarea name="description" rows="3"></textarea></label>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit">Create Event</button></div>
+  </form>
+</section>
+{% endif %}
+
+<script>
+function showEventTab(tab){
+  const tabs={events:'events-tab',history:'history-tab',create:'create-tab'};
+  Object.keys(tabs).forEach(name=>{const el=document.getElementById(tabs[name]);if(el)el.style.display=name===tab?'block':'none'});
+  document.querySelectorAll('.event-tabs .profile-tab').forEach(button=>button.classList.remove('active'));
+  const labels={events:'Events',history:'Event History',create:'Create Event'};
+  document.querySelectorAll('.event-tabs .profile-tab').forEach(button=>{if(button.textContent.trim()===(labels[tab]||''))button.classList.add('active')});
+  history.replaceState(null,'',tab==='events'?'/events':'/events?tab='+tab);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Payment History - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">MERCHANDISE PAYMENTS</p><h1>Payment History</h1></div><a class="btn primary" href="{{ url_for('merch') }}">View Merchandise</a></div>
+<div class="table-wrap panel">
+<table><thead><tr><th>Payment ID</th><th>Member</th><th>Merchandise</th><th>Quantity</th><th>Total</th><th>Method</th><th>Reference</th><th>Status</th><th>Proof</th>{% if session.access_role in ['Admin','Super Admin'] %}<th>Action</th>{% endif %}</tr></thead>
+<tbody>
+{% for row in payments %}
+<tr><td>{{ row[0] }}</td><td><strong>{{ row[2] }}</strong><small>{{ row[1] }}</small></td><td>{{ row[4] }}</td><td>{{ row[5] }}</td><td>₱{{ row[6] }}</td><td>{{ row[7] }}</td><td>{{ row[10] or '-' }}</td><td><span class="badge payment-{{ row[8]|lower|replace(' ', '-') }}">{{ row[8] }}</span></td><td>{% if row[9] %}<a href="{{ row[9] }}" target="_blank">View Proof</a>{% else %}-{% endif %}</td>{% if session.access_role in ['Admin','Super Admin'] %}<td><form method="post" action="{{ url_for('verify_merch_payment', payment_id=row[0]) }}"><select name="status"><option {{ 'selected' if row[8]=='Pending' }}>Pending</option><option {{ 'selected' if row[8]=='For Verification' }}>For Verification</option><option {{ 'selected' if row[8]=='Paid' }}>Paid</option><option {{ 'selected' if row[8]=='Rejected' }}>Rejected</option></select><button class="btn secondary small-btn" type="submit">Update</button></form></td>{% endif %}</tr>
+{% else %}
+<tr><td colspan="10" class="empty">No payment history.</td></tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

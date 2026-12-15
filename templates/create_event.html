@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Create Event - BigBike Group{% endblock %}
+{% block content %}
+<div class="page-header"><div><p class="eyebrow">EVENT MANAGEMENT</p><h1>Create Event</h1></div><div class="member-id">Next Event ID: <strong>{{ event_id }}</strong></div></div>
+<form class="form-card" method="post">
+  <div class="form-grid">
+    <label class="span-2">Event Name *<input name="event_name" required></label>
+    <label>Event Date *<input type="date" name="event_date" required></label>
+    <label>Start Time<input type="time" name="start_time"></label>
+    <label>Meeting Point<input name="meeting_point"></label>
+    <label>Destination<input name="destination"></label>
+    <label class="span-2">Route<textarea name="route" rows="2"></textarea></label>
+    <label>Marshal<input name="marshal"></label>
+    <label>Capacity<input type="number" min="1" name="capacity"></label>
+    <label>Weather<input name="weather"></label>
+    <label>Status<select name="status"><option>Scheduled</option><option>Completed</option><option>Cancelled</option><option>Postponed</option></select></label>
+    <label>Event Type<select name="event_type"><option>Breakfast Ride</option><option>Club Meeting</option><option>Night Ride</option><option>Long Ride</option><option>Charity Ride</option><option>Training Ride</option><option>Social Event</option><option>Other</option></select></label>
+    <label class="span-2">Description<textarea name="description" rows="3"></textarea></label>
+  </div>
+  <div class="actions"><button class="btn primary" type="submit">Create Event</button><a class="btn secondary" href="{{ url_for('events') }}">Cancel</a></div>
+</form>
+{% endblock %}
