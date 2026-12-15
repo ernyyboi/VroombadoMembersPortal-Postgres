@@ -35,6 +35,10 @@ For a local PostgreSQL instance, create a virtual environment and install `requi
 
 Render's persistent disk is required because the portal stores uploaded media as files. The PostgreSQL database persists structured portal data; the disk persists user uploads across deploys. Back up both separately.
 
+## Deploy on Google Cloud
+
+The root `project.toml` pins the Google Cloud buildpack to Python 3.13. Keep the build context at the repository root and leave the entrypoint and function target blank; the buildpack uses the root `Procfile` to start the web server. Configure `DATABASE_URL` and `SECRET_KEY` as Cloud Run secrets/environment variables. Cloud Run's instance filesystem is temporary, so configure persistent media storage before relying on uploaded photos and QR images.
+
 ## Important architecture note
 
 To keep the existing feature-rich Flask routes intact while changing the persistence backend, `postgres_xlsx.py` provides a narrowly scoped, openpyxl-compatible adapter. It stores each logical sheet's header and row data in PostgreSQL JSONB and persists each mutation to PostgreSQL. This is a migration bridge, not a fully normalized relational schema. The separate workbook download feature still creates real `.xlsx` files in memory.
