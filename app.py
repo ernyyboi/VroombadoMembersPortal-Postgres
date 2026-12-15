@@ -34,6 +34,14 @@ CHAT_DB = str(Path(BASE_DIR) / "BigBikeChat.xlsx")
 CHAT_READ_DB = str(Path(BASE_DIR) / "BigBikeChatReadReceipts.xlsx")
 ANNOUNCEMENT_DB = str(Path(BASE_DIR) / "BigBikeAnnouncements.xlsx")
 
+def member_role_to_access_role(member_role):
+    role = str(member_role or "").strip()
+    if role in ("Admin", "President", "Founder"):
+        return "Admin"
+    if role == "Super Admin":
+        return "Super Admin"
+    return "Member"
+
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY")
 if not app.secret_key:
@@ -210,9 +218,7 @@ def ensure_workbooks():
         if not member_id:
             continue
         member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
-        access_role = "Admin" if member_role in ("Admin", "President") else (
-            "Super Admin" if member_role == "Super Admin" else "Member"
-        )
+        access_role = member_role_to_access_role(member_role)
         account_row = next(
             (
                 row_number
@@ -515,9 +521,7 @@ def ensure_member_account(member_id):
                 break
         member_wb.close()
 
-    access_role = "Admin" if member_role in ("Admin", "President") else (
-        "Super Admin" if member_role == "Super Admin" else "Member"
-    )
+    access_role = member_role_to_access_role(member_role)
 
     wb = load_workbook(ACCOUNT_DB)
     ws = wb["Accounts"]
@@ -538,12 +542,7 @@ def ensure_member_account(member_id):
 
 def sync_account_access_role(member_id, member_role):
     """Synchronize the member-sheet role to the account login access role."""
-    if member_role in ("Admin", "President"):
-        access_role = "Admin"
-    elif member_role == "Super Admin":
-        access_role = "Super Admin"
-    else:
-        access_role = "Member"
+    access_role = member_role_to_access_role(member_role)
     wb = load_workbook(ACCOUNT_DB)
     ws = wb["Accounts"]
     found = False
@@ -729,6 +728,18 @@ def dashboard():
     members = [row for row in members
                if str(row[20] or "Member") != "Super Admin"
                and str(row[0] or "") != "VMC-2026-0000"]
+    role_hierarchy = [
+        {
+            "role": role,
+            "members": [
+                str(row[1] or "").strip()
+                for row in members
+                if len(row) > 20 and str(row[20] or "").strip() == role
+                and str(row[1] or "").strip()
+            ],
+        }
+        for role in ("President", "Founder", "Admin")
+    ]
     events = read_events()
     active_members = sum(1 for row in members if str(row[9] or "").lower() == "active")
     upcoming = sum(1 for row in events if str(row[11] or "Scheduled").lower() in ("scheduled", "ongoing"))
@@ -791,6 +802,7 @@ def dashboard():
                            current_month_name=month_names[today.month - 1],
                            month_names=month_names, announcements=announcements,
                            own_expirations=own_expirations,
+                           role_hierarchy=role_hierarchy,
                            can_post_announcements=session.get("access_role") in ("Admin", "Super Admin"))
 
 
@@ -1857,22 +1869,43 @@ def admin_update_settings():
 @role_required("Admin")
 def administration():
     members_by_id = {
-        str(row[0] or "").strip(): row
+        str(row[0] or "").strip().casefold(): row
         for row in read_members()
         if str(row[0] or "").strip()
     }
     admin_users = []
+    listed_member_ids = set()
     for account in read_accounts():
-        if len(account) < 5 or str(account[3] or "").strip() != "Admin":
+        if len(account) < 5:
             continue
         member_id = str(account[0] or "").strip()
-        member = members_by_id.get(member_id, ())
+        member = members_by_id.get(member_id.casefold(), ())
+        member_role = str(member[20] or "Admin").strip() if len(member) > 20 else "Admin"
+        if (str(account[3] or "").strip() != "Admin"
+                and member_role_to_access_role(member_role) != "Admin"):
+            continue
         admin_users.append({
             "member_id": member_id,
             "name": str(member[1] or "") if len(member) > 1 else "System account",
             "username": str(account[1] or ""),
-            "member_role": str(member[20] or "Admin") if len(member) > 20 else "Admin",
+            "member_role": member_role,
             "status": "Active" if str(account[4] or "Yes").strip().lower() == "yes" else "Disabled",
+        })
+        if member_id:
+            listed_member_ids.add(member_id.casefold())
+
+    for member_id, member in members_by_id.items():
+        if member_id in listed_member_ids or len(member) <= 20:
+            continue
+        member_role = str(member[20] or "").strip()
+        if member_role_to_access_role(member_role) != "Admin":
+            continue
+        admin_users.append({
+            "member_id": str(member[0] or "").strip(),
+            "name": str(member[1] or ""),
+            "username": "",
+            "member_role": member_role,
+            "status": "No account",
         })
 
     admin_users.sort(key=lambda user: (user["name"].lower(), user["member_id"].lower()))
