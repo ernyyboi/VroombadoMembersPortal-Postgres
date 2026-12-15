@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -89,6 +90,45 @@ class LoginBootstrapTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.headers["Location"].endswith("/dashboard"))
+
+    def test_member_photos_are_served_from_the_configured_media_directory(self):
+        with tempfile.TemporaryDirectory() as media_dir:
+            photo_path = Path(media_dir) / "avatar.jpg"
+            photo_path.write_bytes(b"test image")
+            original_photo_dir = app.PHOTO_DIR
+            app.PHOTO_DIR = Path(media_dir)
+            self.addCleanup(setattr, app, "PHOTO_DIR", original_photo_dir)
+
+            response = app.app.test_client().get("/static/member_photos/avatar.jpg")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data, b"test image")
+            response.close()
+
+    def test_chat_badge_counts_unread_messages_and_clears_after_reading(self):
+        _replace_sheet("BigBikeChat.xlsx", "Chat Messages", [
+            ["Message ID", "Member ID", "Member Name", "Message", "Sent At"],
+            ["MSG0001", "MEM-2", "Other Member", "Hello", "2026-01-01 10:00:00"],
+            ["MSG0002", "MEM-1", "Test Admin", "Hi", "2026-01-01 10:01:00"],
+        ])
+        _replace_sheet("BigBikeChatReadReceipts.xlsx", "Chat Read Receipts", [
+            ["Member ID", "Last Read Message ID"],
+            ["MEM-1", "MSG0000"],
+        ])
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Member"
+            session["member_id"] = "MEM-1"
+
+        self.assertEqual(client.get("/chat/unread").json["count"], 1)
+        self.assertEqual(client.get("/chat").status_code, 200)
+        self.assertEqual(client.get("/chat/unread").json["count"], 0)
+
+        _sheets["BigBikeChat.xlsx"][1].append(
+            ["MSG0003", "MEM-2", "Other Member", "Again", "2026-01-01 10:02:00"]
+        )
+        self.assertEqual(client.get("/chat/unread").json["count"], 1)
+        self.assertEqual(client.get("/chat/messages").status_code, 200)
+        self.assertEqual(client.get("/chat/unread").json["count"], 0)
 
 
 if __name__ == "__main__":

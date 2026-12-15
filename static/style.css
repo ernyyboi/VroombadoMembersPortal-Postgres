@@ -4,7 +4,10 @@
 .user-bar{position:fixed;top:16px;right:24px;z-index:20;display:flex;align-items:center;gap:10px;max-width:min(360px,calc(100vw - 280px));padding:8px 14px 8px 8px;background:#fff;border:1px solid var(--line);border-radius:999px;box-shadow:0 4px 16px #14324b18}
 .main{padding-top:76px}
 .user-avatar{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%;background:var(--blue);color:#fff;font-weight:800}
+.user-avatar[hidden]{display:none!important}
 .user-avatar-photo{display:block;object-fit:cover;border:1px solid var(--line);background:var(--surface,#fff)}
+.chat-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:8px;padding:0 6px;border-radius:999px;background:#c00000;color:#fff;font-size:11px;font-weight:800;line-height:1}
+.chat-unread-badge[hidden]{display:none}
 .user-name{overflow:hidden;color:var(--navy);font-size:14px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
 .qr-zoom-dialog,.merch-photo-dialog{width:min(94vw,1000px);max-height:92vh;overflow:auto}
 .qr-zoom-stage{max-height:65vh;overflow:auto;text-align:center}

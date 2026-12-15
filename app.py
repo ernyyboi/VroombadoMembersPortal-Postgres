@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file, jsonify, abort
+from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file, send_from_directory, jsonify, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
 from openpyxl import Workbook as ExcelWorkbook
@@ -29,6 +29,7 @@ ACCOUNT_DB = str(Path(BASE_DIR) / "BigBikeAccounts.xlsx")
 MERCH_DB = str(Path(BASE_DIR) / "BigBikeMerchandise.xlsx")
 MERCH_PAYMENT_DB = str(Path(BASE_DIR) / "BigBikeMerchPayments.xlsx")
 CHAT_DB = str(Path(BASE_DIR) / "BigBikeChat.xlsx")
+CHAT_READ_DB = str(Path(BASE_DIR) / "BigBikeChatReadReceipts.xlsx")
 ANNOUNCEMENT_DB = str(Path(BASE_DIR) / "BigBikeAnnouncements.xlsx")
 
 app = Flask(__name__)
@@ -56,6 +57,7 @@ ACCOUNT_HEADERS = ["Member ID", "Username", "Password Hash", "Access Role", "Act
 MERCH_HEADERS = ["Merch ID", "Name", "Description", "Price", "Photo", "Barcode", "Available", "Created Date", "Status", "Available Date"]
 MERCH_PAYMENT_HEADERS = ["Payment ID", "Member ID", "Member Name", "Merch ID", "Merch Name", "Quantity", "Total Amount", "Payment Method", "Payment Status", "Proof Photo", "Reference Number", "Payment Date", "Verified By"]
 CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
+CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
 
 
@@ -172,6 +174,7 @@ def ensure_workbooks():
         (MERCH_DB, "Merchandise", MERCH_HEADERS),
         (MERCH_PAYMENT_DB, "Merch Payments", MERCH_PAYMENT_HEADERS),
         (CHAT_DB, "Chat Messages", CHAT_HEADERS),
+        (CHAT_READ_DB, "Chat Read Receipts", CHAT_READ_HEADERS),
         (ANNOUNCEMENT_DB, "Announcements", ANNOUNCEMENT_HEADERS),
     )
     for file_name, sheet_name, headers in workbook_sheets:
@@ -468,6 +471,11 @@ def inject_system_branding():
         "system_branding": read_branding_settings(),
         "system_theme": get_branding_theme(),
     }
+
+
+@app.route("/static/member_photos/<path:filename>")
+def serve_member_photo(filename):
+    return send_from_directory(PHOTO_DIR, filename)
 
 
 def get_account(username):
@@ -1245,7 +1253,7 @@ def read_member_attendance(member_id):
 
 @app.before_request
 def restrict_access():
-    if request.endpoint in ("login", "logout", "forgot_password", "static") or (request.endpoint or "").startswith("api."):
+    if request.endpoint in ("login", "logout", "forgot_password", "static", "serve_member_photo") or (request.endpoint or "").startswith("api."):
         return None
 
     if not session.get("access_role"):
@@ -1255,12 +1263,12 @@ def restrict_access():
     endpoint = request.endpoint or ""
 
     if session.get("must_change_password"):
-        allowed_for_password_change = {"member_detail", "own_profile", "change_profile_password", "logout", "static", "login"}
+        allowed_for_password_change = {"member_detail", "own_profile", "change_profile_password", "logout", "static", "serve_member_photo", "login"}
         if endpoint not in allowed_for_password_change:
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages"}
+        allowed = {"dashboard", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
@@ -1941,6 +1949,60 @@ def own_profile():
     return redirect(url_for("member_detail", member_id=member_id))
 
 
+def chat_message_number(message_id):
+    value = str(message_id or "")
+    return int(value[3:]) if value.startswith("MSG") and value[3:].isdigit() else 0
+
+
+def latest_chat_message_id():
+    wb = load_workbook(CHAT_DB, read_only=True)
+    ws = wb["Chat Messages"]
+    latest = max(
+        (str(row[0] or "") for row in ws.iter_rows(min_row=2, values_only=True)),
+        key=chat_message_number,
+        default="",
+    )
+    wb.close()
+    return latest
+
+
+def mark_chat_read(member_id):
+    latest = latest_chat_message_id()
+    wb = load_workbook(CHAT_READ_DB)
+    ws = wb["Chat Read Receipts"]
+    for row_number in range(2, ws.max_row + 1):
+        if str(ws.cell(row_number, 1).value or "") == member_id:
+            ws.cell(row_number, 2).value = latest
+            wb.save(CHAT_READ_DB)
+            wb.close()
+            return
+    ws.append([member_id, latest])
+    wb.save(CHAT_READ_DB)
+    wb.close()
+
+
+def count_unread_chat_messages(member_id):
+    wb = load_workbook(CHAT_READ_DB, read_only=True)
+    ws = wb["Chat Read Receipts"]
+    last_read_number = 0
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if str(row[0] or "") == member_id:
+            last_read_number = chat_message_number(row[1] if len(row) > 1 else "")
+            break
+    wb.close()
+
+    wb = load_workbook(CHAT_DB, read_only=True)
+    ws = wb["Chat Messages"]
+    unread_count = sum(
+        1
+        for row in ws.iter_rows(min_row=2, values_only=True)
+        if str(row[1] or "") != member_id
+        and chat_message_number(row[0] if row else "") > last_read_number
+    )
+    wb.close()
+    return unread_count
+
+
 @app.route("/chat", methods=["GET", "POST"])
 def chat_room():
     if request.method == "POST":
@@ -1970,6 +2032,7 @@ def chat_room():
         wb.close()
         return redirect(url_for("chat_room"))
 
+    mark_chat_read(str(session.get("member_id") or ""))
     return render_template("chat.html")
 
 
@@ -1989,7 +2052,16 @@ def chat_messages():
                 "message": str(row[3] or ""),
                 "sent_at": str(row[4] or "")
             })
+    mark_chat_read(str(session.get("member_id") or ""))
     return jsonify(messages)
+
+
+@app.route("/chat/unread")
+def chat_unread():
+    member_id = str(session.get("member_id") or "")
+    return jsonify({"count": count_unread_chat_messages(member_id)})
+
+
 def read_merchandise_status(item):
     status = str(item[8] or "Available")
     available_date = str(item[9] or "")
