@@ -28,6 +28,7 @@ EVENT_DB = str(Path(BASE_DIR) / "BigBikeEvents.xlsx")
 ATTENDANCE_DB = str(Path(BASE_DIR) / "BigBikeAttendance.xlsx")
 ACCOUNT_DB = str(Path(BASE_DIR) / "BigBikeAccounts.xlsx")
 MERCH_DB = str(Path(BASE_DIR) / "BigBikeMerchandise.xlsx")
+MERCH_READ_DB = str(Path(BASE_DIR) / "BigBikeMerchReadReceipts.xlsx")
 MERCH_PAYMENT_DB = str(Path(BASE_DIR) / "BigBikeMerchPayments.xlsx")
 CHAT_DB = str(Path(BASE_DIR) / "BigBikeChat.xlsx")
 CHAT_READ_DB = str(Path(BASE_DIR) / "BigBikeChatReadReceipts.xlsx")
@@ -56,6 +57,7 @@ ATTENDANCE_HEADERS = [
 ]
 ACCOUNT_HEADERS = ["Member ID", "Username", "Password Hash", "Access Role", "Active", "Must Change Password"]
 MERCH_HEADERS = ["Merch ID", "Name", "Description", "Price", "Photo", "Barcode", "Available", "Created Date", "Status", "Available Date"]
+MERCH_READ_HEADERS = ["Member ID", "Last Read Created At"]
 MERCH_PAYMENT_HEADERS = ["Payment ID", "Member ID", "Member Name", "Merch ID", "Merch Name", "Quantity", "Total Amount", "Payment Method", "Payment Status", "Proof Photo", "Reference Number", "Payment Date", "Verified By"]
 CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
 CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
@@ -174,6 +176,7 @@ def ensure_workbooks():
         (ATTENDANCE_DB, "Attendance", ATTENDANCE_HEADERS),
         (ACCOUNT_DB, "Accounts", ACCOUNT_HEADERS),
         (MERCH_DB, "Merchandise", MERCH_HEADERS),
+        (MERCH_READ_DB, "Merchandise Read Receipts", MERCH_READ_HEADERS),
         (MERCH_PAYMENT_DB, "Merch Payments", MERCH_PAYMENT_HEADERS),
         (CHAT_DB, "Chat Messages", CHAT_HEADERS),
         (CHAT_READ_DB, "Chat Read Receipts", CHAT_READ_HEADERS),
@@ -563,6 +566,66 @@ def read_all_merchandise():
     rows = [row for row in ws.iter_rows(min_row=2, values_only=True) if any(row)]
     wb.close()
     return rows
+
+
+def merchandise_created_at(value):
+    if isinstance(value, datetime):
+        created_at = value
+    elif isinstance(value, date):
+        created_at = datetime.combine(value, datetime.min.time())
+    else:
+        try:
+            created_at = datetime.fromisoformat(str(value or ""))
+        except (TypeError, ValueError):
+            return datetime.min
+    return created_at.replace(tzinfo=None)
+
+
+def latest_merchandise_created_at():
+    return max(
+        (merchandise_created_at(row[7] if len(row) > 7 else "") for row in read_all_merchandise()),
+        default=datetime.min,
+    )
+
+
+def mark_merchandise_read(member_id):
+    if not member_id:
+        return
+    latest = latest_merchandise_created_at()
+    wb = load_workbook(MERCH_READ_DB)
+    ws = wb["Merchandise Read Receipts"]
+    for row_number in range(2, ws.max_row + 1):
+        if str(ws.cell(row_number, 1).value or "") == member_id:
+            ws.cell(row_number, 2).value = latest.isoformat(timespec="microseconds")
+            wb.save(MERCH_READ_DB)
+            wb.close()
+            return
+    ws.append([member_id, latest.isoformat(timespec="microseconds")])
+    wb.save(MERCH_READ_DB)
+    wb.close()
+
+
+def count_unread_merchandise(member_id):
+    if not member_id:
+        return 0
+    wb = load_workbook(MERCH_READ_DB, read_only=True)
+    ws = wb["Merchandise Read Receipts"]
+    last_read = None
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if str(row[0] or "") == member_id:
+            last_read = merchandise_created_at(row[1] if len(row) > 1 else "")
+            break
+    wb.close()
+
+    if last_read is None:
+        mark_merchandise_read(member_id)
+        return 0
+
+    return sum(
+        1
+        for row in read_all_merchandise()
+        if merchandise_created_at(row[7] if len(row) > 7 else "") > last_read
+    )
 
 
 def read_merch_payments(member_id=None):
@@ -1269,12 +1332,12 @@ def restrict_access():
     endpoint = request.endpoint or ""
 
     if session.get("must_change_password"):
-        allowed_for_password_change = {"member_detail", "own_profile", "change_profile_password", "logout", "static", "serve_member_photo", "login"}
+        allowed_for_password_change = {"member_detail", "own_profile", "change_profile_password", "logout", "static", "serve_member_photo", "login", "chat_unread", "merch_unread"}
         if endpoint not in allowed_for_password_change:
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread"}
+        allowed = {"dashboard", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "merch_unread"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
@@ -2182,7 +2245,7 @@ def merch():
         values = [
             merch_id, name, request.form.get("description", "").strip(), price,
             photo, "||".join(qr_codes), request.form.get("available", "Yes"),
-            existing[7] if existing and existing[7] else date.today().isoformat(),
+            existing[7] if existing and existing[7] else datetime.now().isoformat(timespec="microseconds"),
             request.form.get("status", "Available"),
             request.form.get("available_date", "")
         ]
@@ -2214,9 +2277,16 @@ def merch():
         payments = read_merch_payments(member_id) if member_id else []
     else:
         payments = read_merch_payments()
+    mark_merchandise_read(str(session.get("member_id") or ""))
     return render_template("merch.html", merchandise=merchandise, payments=payments,
                            query=query, page=page, total_pages=total_pages,
                            total_items=total_items)
+
+
+@app.route("/merch/unread")
+def merch_unread():
+    member_id = str(session.get("member_id") or "")
+    return jsonify({"count": count_unread_merchandise(member_id)})
 
 
 @app.route("/merch/<merch_id>/purchase", methods=["POST"])

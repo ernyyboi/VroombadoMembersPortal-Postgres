@@ -6,8 +6,8 @@
 .user-avatar{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%;background:var(--blue);color:#fff;font-weight:800}
 .user-avatar[hidden]{display:none!important}
 .user-avatar-photo{display:block;object-fit:cover;border:1px solid var(--line);background:var(--surface,#fff)}
-.chat-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:8px;padding:0 6px;border-radius:999px;background:#c00000;color:#fff;font-size:11px;font-weight:800;line-height:1}
-.chat-unread-badge[hidden]{display:none}
+.chat-unread-badge,.merch-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;margin-left:8px;padding:0 6px;border-radius:999px;background:#c00000;color:#fff;font-size:11px;font-weight:800;line-height:1}
+.chat-unread-badge[hidden],.merch-unread-badge[hidden]{display:none}
 .user-name{overflow:hidden;color:var(--navy);font-size:14px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
 .qr-zoom-dialog,.merch-photo-dialog{width:min(94vw,1000px);max-height:92vh;overflow:auto}
 .qr-zoom-stage{max-height:65vh;overflow:auto;text-align:center}
@@ -172,3 +172,51 @@ html[data-theme="dark"] body .report-sales-total{color:#9bc8f2}
 .event-link-disabled{color:#8a96a3;font-weight:700;cursor:not-allowed;text-decoration:line-through}
 html[data-theme="dark"] body .checkout-slip{background:#fff!important;color:#243447!important}
 @media(max-width:650px){.checkout-slip-dialog{padding:14px}.checkout-slip{padding:14px}.checkout-slip th,.checkout-slip td{padding:8px 6px;font-size:12px}}
+
+.mobile-menu-toggle,.sidebar-backdrop{display:none}
+@media(max-width:760px){
+body{overflow-x:hidden}
+.main{width:100%;min-width:0;margin:0;padding:72px 16px 24px}
+.main>*{min-width:0;max-width:100%}
+.user-bar{position:fixed;top:10px;right:10px;z-index:40;max-width:calc(100vw - 64px);padding:5px}
+body.has-mobile-menu .mobile-menu-toggle{position:fixed;top:10px;left:10px;z-index:80;display:grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--text,#1c2b3a);font-size:24px;line-height:1;cursor:pointer}
+body.has-mobile-menu .sidebar{position:fixed;inset:0 auto 0 0;z-index:70;width:min(84vw,320px);height:100vh;height:100dvh;margin:0;padding:24px 18px;overflow-x:hidden;overflow-y:auto;transform:translateX(-105%);transition:transform .2s ease;box-shadow:8px 0 28px #10243530}
+body.has-mobile-menu .sidebar.is-open{transform:translateX(0)}
+body.has-mobile-menu .sidebar nav{grid-template-columns:1fr}
+body.has-mobile-menu .sidebar-backdrop:not([hidden]){position:fixed;inset:0;z-index:60;display:block;width:100%;height:100%;padding:0;border:0;background:#10243580}
+body.has-mobile-menu .sidebar-backdrop[hidden]{display:none}
+body.mobile-menu-open{overflow:hidden}
+.page-header{flex-wrap:wrap;gap:12px}
+.page-header h1{font-size:clamp(23px,6vw,30px);overflow-wrap:anywhere}
+.panel,.form-card{min-width:0;padding:16px}
+.detail-layout{grid-template-columns:minmax(0,1fr)}
+.detail-grid{grid-template-columns:minmax(0,1fr)}
+.profile-tabs{flex-wrap:wrap}
+.profile-tab{flex:1 1 135px}
+.form-grid,.renewal-fields{grid-template-columns:minmax(0,1fr)}
+.span-2{grid-column:auto}
+.actions,.search,.member-search-row,.timeline-title,.event-status-row,.history-attendees{flex-wrap:wrap}
+.actions>.btn,.actions>form,.search>.btn,.search>a{max-width:100%}
+.form-grid input,.form-grid select,.form-grid textarea,.member-search-row input{min-width:0;max-width:100%}
+.table-wrap,.report-table-wrap{width:100%;max-width:100%;overflow-x:auto}
+.table-wrap table{min-width:max-content}
+.detail-card,.profile-card,.merch-card{overflow-wrap:anywhere}
+.member-photo{max-width:100%;height:auto;aspect-ratio:1}
+.merch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.event-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+.attendance-grid{grid-template-columns:minmax(0,1fr)}
+.chat-form input{min-width:0}
+}
+@media(max-width:440px){
+.main{padding:66px 12px 20px}
+.cards,.merch-grid,.event-summary,.birthday-grid,.purchase-checkout-summary{grid-template-columns:minmax(0,1fr)}
+.page-header{align-items:flex-start}
+.detail-grid{grid-template-columns:minmax(0,1fr)}
+.profile-tab{flex-basis:100%}
+.user-bar{gap:5px}
+.account-menu summary{max-width:calc(100vw - 118px)}
+.account-menu .user-name{max-width:100px}
+.chat-messages{height:min(58vh,420px)}
+}
+html[data-theme="dark"] body.has-mobile-menu .sidebar-backdrop:not([hidden]){background:#0009}
+@media(prefers-reduced-motion:reduce){body.has-mobile-menu .sidebar{transition:none}}

@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -143,6 +144,32 @@ class LoginBootstrapTests(unittest.TestCase):
         self.assertEqual(client.get("/chat/unread").json["count"], 1)
         self.assertEqual(client.get("/chat/messages").status_code, 200)
         self.assertEqual(client.get("/chat/unread").json["count"], 0)
+
+    def test_merch_badge_ignores_existing_items_and_clears_when_page_is_opened(self):
+        baseline = datetime.now().isoformat(timespec="microseconds")
+        next_upload = (datetime.fromisoformat(baseline) + timedelta(seconds=1)).isoformat(timespec="microseconds")
+        _replace_sheet("BigBikeMerchandise.xlsx", "Merchandise", [
+            [
+                "Merch ID", "Name", "Description", "Price", "Photo", "Barcode",
+                "Available", "Created Date", "Status", "Available Date",
+            ],
+            ["MCH0001", "Existing item", "", "100", "", "", "Yes", baseline, "Available", ""],
+        ])
+        _replace_sheet("BigBikeMerchReadReceipts.xlsx", "Merchandise Read Receipts", [
+            ["Member ID", "Last Read Created At"],
+        ])
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Member"
+            session["member_id"] = "MEM-1"
+
+        self.assertEqual(client.get("/merch/unread").json["count"], 0)
+        _sheets["BigBikeMerchandise.xlsx"][1].append([
+            "MCH0002", "New item", "", "100", "", "", "Yes", next_upload, "Available", "",
+        ])
+        self.assertEqual(client.get("/merch/unread").json["count"], 1)
+        self.assertEqual(client.get("/merch").status_code, 200)
+        self.assertEqual(client.get("/merch/unread").json["count"], 0)
 
 
 if __name__ == "__main__":
