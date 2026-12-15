@@ -1,8 +1,7 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file, send_from_directory, jsonify, abort
+from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file, jsonify, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
-from openpyxl import Workbook as ExcelWorkbook
-from postgres_xlsx import Workbook, ensure_sheet, get_setting, initialize_database, load_workbook, set_setting
+from openpyxl import Workbook, load_workbook
 from datetime import datetime, date
 from pathlib import Path
 from werkzeug.utils import secure_filename
@@ -22,7 +21,6 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from controllers.webservice import api
 
 BASE_DIR = os.environ.get('BIGBIKE_APP_DIR', str(Path(__file__).resolve().parent))
-MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", str(Path(BASE_DIR) / "media"))).resolve()
 MEMBER_DB = str(Path(BASE_DIR) / "BigBikeMembers.xlsx")
 EVENT_DB = str(Path(BASE_DIR) / "BigBikeEvents.xlsx")
 ATTENDANCE_DB = str(Path(BASE_DIR) / "BigBikeAttendance.xlsx")
@@ -33,7 +31,7 @@ CHAT_DB = str(Path(BASE_DIR) / "BigBikeChat.xlsx")
 ANNOUNCEMENT_DB = str(Path(BASE_DIR) / "BigBikeAnnouncements.xlsx")
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or "development-only-change-me"
+app.secret_key = "offline-bigbike-club-local-only"
 app.register_blueprint(api)
 
 MEMBER_HEADERS = [
@@ -58,13 +56,13 @@ CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
 
 
-PHOTO_DIR = MEDIA_ROOT / "member_photos"
+PHOTO_DIR = Path(BASE_DIR) / "static" / "member_photos"
 PHOTO_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_PHOTO_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
-MERCH_QR_DIR = MEDIA_ROOT / "merch_qr"
-MERCH_PROOF_DIR = MEDIA_ROOT / "payment_proofs"
-QR_DIR = MEDIA_ROOT / "qr_codes"
-BRANDING_DIR = MEDIA_ROOT / "system_branding"
+MERCH_QR_DIR = Path(BASE_DIR) / "static" / "merch_qr"
+MERCH_PROOF_DIR = Path(BASE_DIR) / "static" / "payment_proofs"
+QR_DIR = Path(BASE_DIR) / "static" / "qr_codes"
+BRANDING_DIR = Path(BASE_DIR) / "static" / "system_branding"
 BRANDING_SETTINGS_PATH = Path(BASE_DIR) / "system_branding.json"
 MERCH_QR_DIR.mkdir(parents=True, exist_ok=True)
 MERCH_PROOF_DIR.mkdir(parents=True, exist_ok=True)
@@ -80,8 +78,12 @@ DEFAULT_BRANDING = {
 
 
 def read_branding_settings():
-    settings = get_setting("branding", DEFAULT_BRANDING.copy())
-    return {**DEFAULT_BRANDING, **settings} if isinstance(settings, dict) else DEFAULT_BRANDING.copy()
+    try:
+        with BRANDING_SETTINGS_PATH.open("r", encoding="utf-8") as settings_file:
+            settings = json.load(settings_file)
+        return {**DEFAULT_BRANDING, **settings}
+    except (OSError, json.JSONDecodeError, TypeError):
+        return DEFAULT_BRANDING.copy()
 
 
 def save_branding_logo(upload):
@@ -97,7 +99,7 @@ def save_branding_logo(upload):
         image.thumbnail((1600, 1600))
         filename = f"{uuid.uuid4().hex}.png"
         image.save(BRANDING_DIR / filename, format="PNG", optimize=True)
-        return f"/media/system_branding/{filename}"
+        return f"/static/system_branding/{filename}"
     except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
         return ""
 
@@ -108,8 +110,6 @@ def get_branding_theme():
     logo_url = settings.get("sidebar_logo") or settings.get("login_logo") or ""
     logo_name = Path(str(logo_url).split("?", 1)[0]).name
     logo_path = BRANDING_DIR / logo_name
-    if not logo_path.is_file():
-        logo_path = Path(BASE_DIR) / "static" / "system_branding" / logo_name
     primary = (31, 78, 120)
 
     try:
@@ -160,30 +160,142 @@ def get_branding_theme():
 
 
 def ensure_workbooks():
-    initialize_database()
-    for file_name, sheet_name, headers in (
-        (MEMBER_DB, "Members", MEMBER_HEADERS),
-        (EVENT_DB, "Events", EVENT_HEADERS),
-        (ATTENDANCE_DB, "Attendance", ATTENDANCE_HEADERS),
-        (ACCOUNT_DB, "Accounts", ACCOUNT_HEADERS),
-        (MERCH_DB, "Merchandise", MERCH_HEADERS),
-        (MERCH_PAYMENT_DB, "Merch Payments", MERCH_PAYMENT_HEADERS),
-        (CHAT_DB, "Chat Messages", CHAT_HEADERS),
-        (ANNOUNCEMENT_DB, "Announcements", ANNOUNCEMENT_HEADERS),
-    ):
-        ensure_sheet(file_name, sheet_name, headers)
+    if not Path(MEMBER_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Members"
+        ws.append(MEMBER_HEADERS)
+        wb.save(MEMBER_DB)
+    else:
+        wb = load_workbook(MEMBER_DB)
+        ws = wb["Members"]
+        if str(ws.cell(1, 15).value or "") != "OR Expiration":
+            ws.cell(1, 15).value = "OR Expiration"
+        if str(ws.cell(1, 16).value or "") != "OR Number":
+            ws.cell(1, 16).value = "OR Number"
+        if str(ws.cell(1, 17).value or "") != "Renewal Date":
+            ws.cell(1, 17).value = "Renewal Date"
+        if str(ws.cell(1, 18).value or "") != "License Expiration":
+            ws.cell(1, 18).value = "License Expiration"
+        if str(ws.cell(1, 19).value or "") != "License Renewal Date":
+            ws.cell(1, 19).value = "License Renewal Date"
+        if str(ws.cell(1, 20).value or "") != "Photo":
+            ws.cell(1, 20).value = "Photo"
+        if str(ws.cell(1, 21).value or "") != "Role":
+            ws.cell(1, 21).value = "Role"
+        wb.save(MEMBER_DB)
 
-    account_workbook = load_workbook(ACCOUNT_DB, read_only=True)
-    accounts = account_workbook["Accounts"]
-    rows = list(accounts.iter_rows(min_row=2, values_only=True))
-    super_admin_id = os.environ.get("BOOTSTRAP_ADMIN_ID", "VMC-2026-0000").strip()
-    super_admin_password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "")
-    if not any(str(row[3] or "") == "Super Admin" for row in rows) and super_admin_password:
-        accounts.append([
-            super_admin_id, super_admin_id,
-            generate_password_hash(super_admin_password), "Super Admin", "Yes", "Yes",
-        ])
-        account_workbook.save(ACCOUNT_DB)
+    if not Path(EVENT_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Events"
+        ws.append(EVENT_HEADERS)
+        wb.save(EVENT_DB)
+    else:
+        wb = load_workbook(EVENT_DB)
+        ws = wb["Events"]
+        if str(ws.cell(1, 13).value or "") != "Event Type":
+            ws.cell(1, 13).value = "Event Type"
+        if str(ws.cell(1, 14).value or "") != "Event Progress":
+            ws.cell(1, 14).value = "Event Progress"
+        wb.save(EVENT_DB)
+
+    if not Path(ATTENDANCE_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Attendance"
+        ws.append(ATTENDANCE_HEADERS)
+        wb.save(ATTENDANCE_DB)
+
+    if not Path(ACCOUNT_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Accounts"
+        ws.append(ACCOUNT_HEADERS)
+        ws.append(["VMC-2026-0000", "VMC-2026-0000", "", "Super Admin", "Yes", "No"])
+        wb.save(ACCOUNT_DB)
+    else:
+        wb = load_workbook(ACCOUNT_DB)
+        ws = wb["Accounts"]
+        if ws.max_row == 1:
+            ws.append(["VMC-2026-0000", "VMC-2026-0000", "", "Super Admin", "Yes", "No"])
+            wb.save(ACCOUNT_DB)
+        for row_number in range(2, ws.max_row + 1):
+            if str(ws.cell(row_number, 4).value or "") == "Super Admin":
+                ws.cell(row_number, 1).value = "VMC-2026-0000"
+                ws.cell(row_number, 2).value = "VMC-2026-0000"
+                if not str(ws.cell(row_number, 3).value or ""):
+                    ws.cell(row_number, 3).value = generate_password_hash("VMC-2026-0000")
+                ws.cell(row_number, 5).value = "Yes"
+                ws.cell(row_number, 6).value = "Yes"
+
+        member_wb = load_workbook(MEMBER_DB, read_only=True)
+        member_ws = member_wb["Members"]
+        for member_row in member_ws.iter_rows(min_row=2, values_only=True):
+            member_id = str(member_row[0] or "").strip()
+            if not member_id:
+                continue
+            found = False
+            for account_row in range(2, ws.max_row + 1):
+                if str(ws.cell(account_row, 1).value or "").upper() == member_id.upper():
+                    found = True
+                    if str(ws.cell(account_row, 3).value or "") == "":
+                        ws.cell(account_row, 3).value = generate_password_hash(member_id)
+                        ws.cell(account_row, 6).value = "Yes"
+                    if member_id != "VMC-2026-0000":
+                        ws.cell(account_row, 2).value = member_id
+                        member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
+                        access_role = "Admin" if member_role in ("Admin", "President") else (
+                            "Super Admin" if member_role == "Super Admin" else "Member"
+                        )
+                        ws.cell(account_row, 4).value = access_role
+                    ws.cell(account_row, 5).value = "Yes"
+                    ws.cell(account_row, 6).value = "No"
+                    break
+            if not found:
+                member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
+                access_role = "Admin" if member_role in ("Admin", "President") else (
+                    "Super Admin" if member_role == "Super Admin" else "Member"
+                )
+                ws.append([member_id, member_id, generate_password_hash(member_id), access_role, "Yes", "No"])
+        member_wb.close()
+        wb.save(ACCOUNT_DB)
+
+    if not Path(MERCH_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Merchandise"
+        ws.append(MERCH_HEADERS)
+        wb.save(MERCH_DB)
+    else:
+        wb = load_workbook(MERCH_DB)
+        ws = wb["Merchandise"]
+        if str(ws.cell(1, 9).value or "") != "Status":
+            ws.cell(1, 9).value = "Status"
+        if str(ws.cell(1, 10).value or "") != "Available Date":
+            ws.cell(1, 10).value = "Available Date"
+        wb.save(MERCH_DB)
+
+    if not Path(MERCH_PAYMENT_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Merch Payments"
+        ws.append(MERCH_PAYMENT_HEADERS)
+        wb.save(MERCH_PAYMENT_DB)
+
+    if not Path(CHAT_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Chat Messages"
+        ws.append(CHAT_HEADERS)
+        wb.save(CHAT_DB)
+
+    if not Path(ANNOUNCEMENT_DB).exists():
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Announcements"
+        ws.append(ANNOUNCEMENT_HEADERS)
+        wb.save(ANNOUNCEMENT_DB)
 
 
 def next_member_id():
@@ -309,7 +421,7 @@ def save_member_photo(member_id, upload):
         return ""
     unique_name = f"{member_id}_{uuid.uuid4().hex}.{extension}"
     upload.save(PHOTO_DIR / unique_name)
-    return f"/media/member_photos/{unique_name}"
+    return f"/static/member_photos/{unique_name}"
 
 
 def save_cropped_photo(member_id, data_url):
@@ -320,7 +432,7 @@ def save_cropped_photo(member_id, data_url):
         image_bytes = base64.b64decode(payload)
         filename = f"{member_id}_{uuid.uuid4().hex}.jpg"
         (PHOTO_DIR / filename).write_bytes(image_bytes)
-        return f"/media/member_photos/{filename}"
+        return f"/static/member_photos/{filename}"
     except Exception:
         return ""
 
@@ -401,13 +513,14 @@ def ensure_member_account(member_id):
         return
 
     member_role = "Member"
-    member_wb = load_workbook(MEMBER_DB, read_only=True)
-    member_ws = member_wb["Members"]
-    for member_row in member_ws.iter_rows(min_row=2, values_only=True):
-        if str(member_row[0] or "").upper() == member_id.upper():
-            member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
-            break
-    member_wb.close()
+    if Path(MEMBER_DB).exists():
+        member_wb = load_workbook(MEMBER_DB, read_only=True)
+        member_ws = member_wb["Members"]
+        for member_row in member_ws.iter_rows(min_row=2, values_only=True):
+            if str(member_row[0] or "").upper() == member_id.upper():
+                member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
+                break
+        member_wb.close()
 
     access_role = "Admin" if member_role in ("Admin", "President") else (
         "Super Admin" if member_role == "Super Admin" else "Member"
@@ -489,8 +602,8 @@ def save_merch_image(upload, folder):
     unique_name = f"{uuid.uuid4().hex}_{filename}"
     upload.save(folder / unique_name)
     if folder == MERCH_QR_DIR:
-        return f"/media/merch_qr/{unique_name}"
-    return f"/media/payment_proofs/{unique_name}"
+        return f"/static/merch_qr/{unique_name}"
+    return f"/static/payment_proofs/{unique_name}"
 
 
 def make_qr_image(payload):
@@ -529,11 +642,6 @@ def count_event_attendees(event_id):
 
 
 ensure_workbooks()
-
-
-@app.route("/media/<path:filename>")
-def uploaded_media(filename):
-    return send_from_directory(MEDIA_ROOT, filename)
 
 
 @app.route("/")
@@ -1685,7 +1793,9 @@ def admin_update_settings():
                 return redirect(url_for("administration"))
             branding[key] = logo_path
 
-    set_setting("branding", branding)
+    temporary_path = BRANDING_SETTINGS_PATH.with_suffix(".tmp")
+    temporary_path.write_text(json.dumps(branding, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary_path.replace(BRANDING_SETTINGS_PATH)
     flash("System branding updated successfully.", "success")
     return redirect(url_for("administration"))
 
@@ -1789,7 +1899,7 @@ def export_report(report_key):
     selected_sections = report_sections if report_key == "all" else [
         section for section in report_sections if section["key"] == report_key
     ]
-    workbook = ExcelWorkbook()
+    workbook = Workbook()
     workbook.remove(workbook.active)
     for section in selected_sections:
         worksheet = workbook.create_sheet(section["title"][:31])
@@ -2192,5 +2302,5 @@ def change_profile_password():
 
 if __name__ == "__main__":
     host = os.environ.get("BIGBIKE_HOST", "0.0.0.0")
-    port = int(os.environ.get("PORT", os.environ.get("BIGBIKE_PORT", "5000")))
+    port = int(os.environ.get("BIGBIKE_PORT", "5000"))
     app.run(host=host, port=port, debug=False, use_reloader=False)
