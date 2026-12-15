@@ -470,6 +470,54 @@ def inject_system_branding():
     }
 
 
+def notification_counts(active_section=None):
+    if not session.get("access_role"):
+        return {"chat_unread_count": 0, "merch_new_count": 0}
+
+    chat_rows = read_chat_messages()
+    merchandise_rows = read_all_merchandise()
+
+    def sequence(row, prefix):
+        value = str(row[0] or "")
+        number = value[len(prefix):]
+        return int(number) if value.startswith(prefix) and number.isdigit() else 0
+
+    latest_chat = max((sequence(row, "MSG") for row in chat_rows), default=0)
+    latest_merch = max((sequence(row, "MCH") for row in merchandise_rows), default=0)
+
+    if "chat_seen_sequence" not in session:
+        session["chat_seen_sequence"] = latest_chat
+    if "merch_seen_sequence" not in session:
+        session["merch_seen_sequence"] = latest_merch
+    if active_section == "chat":
+        session["chat_seen_sequence"] = latest_chat
+    elif active_section == "merch":
+        session["merch_seen_sequence"] = latest_merch
+
+    member_id = str(session.get("member_id") or "").casefold()
+    chat_seen = int(session.get("chat_seen_sequence") or 0)
+    merch_seen = int(session.get("merch_seen_sequence") or 0)
+    return {
+        "chat_unread_count": sum(
+            1 for row in chat_rows
+            if sequence(row, "MSG") > chat_seen
+            and str(row[1] or "").casefold() != member_id
+        ),
+        "merch_new_count": sum(
+            1 for row in merchandise_rows if sequence(row, "MCH") > merch_seen
+        ),
+    }
+
+
+@app.context_processor
+def inject_notifications():
+    active_section = {
+        "chat_room": "chat",
+        "merch": "merch",
+    }.get(request.endpoint)
+    return notification_counts(active_section)
+
+
 def get_account(username):
     for row in read_accounts():
         if str(row[0] or "").lower() == str(username or "").lower() or str(row[1] or "").lower() == str(username or "").lower():
@@ -546,6 +594,14 @@ def read_merchandise():
 def read_all_merchandise():
     wb = load_workbook(MERCH_DB, read_only=True)
     ws = wb["Merchandise"]
+    rows = [row for row in ws.iter_rows(min_row=2, values_only=True) if any(row)]
+    wb.close()
+    return rows
+
+
+def read_chat_messages():
+    wb = load_workbook(CHAT_DB, read_only=True)
+    ws = wb["Chat Messages"]
     rows = [row for row in ws.iter_rows(min_row=2, values_only=True) if any(row)]
     wb.close()
     return rows
@@ -1260,7 +1316,7 @@ def restrict_access():
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages"}
+        allowed = {"dashboard", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "notification_status"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
@@ -1975,10 +2031,7 @@ def chat_room():
 
 @app.route("/chat/messages")
 def chat_messages():
-    wb = load_workbook(CHAT_DB, read_only=True)
-    ws = wb["Chat Messages"]
-    rows = list(ws.iter_rows(min_row=2, values_only=True))
-    wb.close()
+    rows = read_chat_messages()
     messages = []
     for row in rows[-200:]:
         if any(row):
@@ -1990,6 +2043,18 @@ def chat_messages():
                 "sent_at": str(row[4] or "")
             })
     return jsonify(messages)
+
+
+@app.route("/api/notifications")
+def notification_status():
+    active_section = request.args.get("active")
+    if active_section not in ("chat", "merch"):
+        active_section = None
+    response = jsonify(notification_counts(active_section))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def read_merchandise_status(item):
     status = str(item[8] or "Available")
     available_date = str(item[9] or "")

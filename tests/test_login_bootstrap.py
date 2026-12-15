@@ -42,6 +42,24 @@ _sheets = {
             ],
         ],
     ),
+    "BigBikeChat.xlsx": (
+        "Chat Messages",
+        [
+            ["Message ID", "Member ID", "Member Name", "Message", "Sent At"],
+            ["MSG0001", "MEM-2", "Other Member", "Welcome", "2026-01-01 10:00:00"],
+        ],
+    ),
+    "BigBikeMerchandise.xlsx": (
+        "Merchandise",
+        [
+            [
+                "Merch ID", "Name", "Description", "Price", "Photo",
+                "Barcode", "Available", "Created Date", "Status",
+                "Available Date",
+            ],
+            ["MCH0001", "Old Shirt", "", 100, "", "", "Yes", "2026-01-01", "Available", ""],
+        ],
+    ),
 }
 
 
@@ -89,6 +107,34 @@ class LoginBootstrapTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.headers["Location"].endswith("/dashboard"))
+
+    def test_notifications_track_new_chat_messages_and_merchandise_per_session(self):
+        client = app.app.test_client()
+        with client.session_transaction() as browser_session:
+            browser_session["member_id"] = "MEM-1"
+            browser_session["access_role"] = "Member"
+
+        initial = client.get("/api/notifications").get_json()
+        self.assertEqual(initial, {"chat_unread_count": 0, "merch_new_count": 0})
+
+        _sheets["BigBikeChat.xlsx"][1].extend([
+            ["MSG0002", "MEM-2", "Other Member", "New message", "2026-01-01 10:01:00"],
+            ["MSG0003", "MEM-1", "Test Admin", "My message", "2026-01-01 10:02:00"],
+        ])
+        _sheets["BigBikeMerchandise.xlsx"][1].append(
+            ["MCH0002", "New Shirt", "", 120, "", "", "Yes", "2026-01-02", "Available", ""]
+        )
+
+        unread = client.get("/api/notifications").get_json()
+        self.assertEqual(unread, {"chat_unread_count": 1, "merch_new_count": 1})
+        dashboard = client.get("/")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(b'id="chatNotification" aria-label="1 unread chat messages"', dashboard.data)
+        self.assertIn(b'id="merchNotification" aria-label="1 new merchandise items"', dashboard.data)
+        chat_read = client.get("/api/notifications?active=chat").get_json()
+        self.assertEqual(chat_read, {"chat_unread_count": 0, "merch_new_count": 1})
+        merch_read = client.get("/api/notifications?active=merch").get_json()
+        self.assertEqual(merch_read, {"chat_unread_count": 0, "merch_new_count": 0})
 
 
 if __name__ == "__main__":

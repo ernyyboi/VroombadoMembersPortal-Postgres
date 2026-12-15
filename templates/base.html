@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}BigBike Group{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261215-mobile-layout">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261215-unread-notifications">
   <script>try{if(localStorage.getItem('bigbike-theme')==='dark')document.documentElement.dataset.theme='dark'}catch(error){}</script>
 </head>
 <body style="--navy:{{ system_theme.navy }};--blue:{{ system_theme.blue }};--orange:{{ system_theme.orange }};--bg:{{ system_theme.bg }};--line:{{ system_theme.line }};--nav-hover:{{ system_theme.nav_hover }};--blue-soft:{{ system_theme.blue_soft }}">
@@ -23,9 +23,9 @@
       {% endif %}
       {% if session.access_role %}
       <a href="{{ url_for('events') }}">Events</a>
-      <a href="{{ url_for('chat_room') }}">Community Chat</a>
+      <a href="{{ url_for('chat_room') }}"><span>Community Chat</span><span class="notification-badge" id="chatNotification" aria-label="{{ chat_unread_count }} unread chat messages" {% if not chat_unread_count %}hidden{% endif %}>{{ chat_unread_count if chat_unread_count <= 99 else '99+' }}</span></a>
       {% endif %}
-      <a href="{{ url_for('merch') }}">Merchandise</a>
+      <a href="{{ url_for('merch') }}"><span>Merchandise</span><span class="notification-badge" id="merchNotification" aria-label="{{ merch_new_count }} new merchandise items" {% if not merch_new_count %}hidden{% endif %}>{{ merch_new_count if merch_new_count <= 99 else '99+' }}</span></a>
       <a href="{{ url_for('merch_payment_history') }}">Payment History</a>
     </nav>
   </aside>
@@ -48,6 +48,24 @@
   function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('bigbike-theme',theme)}catch(error){}const label=document.querySelector('.theme-toggle-label'),icon=document.querySelector('.theme-icon');if(label)label.textContent=theme==='dark'?'Light mode':'Dark mode';if(icon)icon.textContent=theme==='dark'?'☀':'☾'}
   function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
   applyTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
+  {% if session.access_role %}
+  async function refreshNotifications(){
+    const active=location.pathname==={{ url_for('chat_room')|tojson }}?'chat':location.pathname==={{ url_for('merch')|tojson }}?'merch':'';
+    try{
+      const response=await fetch({{ url_for('notification_status')|tojson }}+(active?'?active='+active:''),{cache:'no-store'});
+      if(!response.ok)throw new Error(`Notification request failed: ${response.status}`);
+      const counts=await response.json();
+      [['chatNotification',counts.chat_unread_count,'unread chat messages'],['merchNotification',counts.merch_new_count,'new merchandise items']].forEach(([id,count,label])=>{
+        const badge=document.getElementById(id);
+        if(!badge)return;
+        badge.hidden=!count;
+        badge.textContent=count>99?'99+':String(count);
+        badge.setAttribute('aria-label',`${count} ${label}`);
+      });
+    }catch(error){console.error('Could not refresh notification badges.',error)}
+  }
+  window.setInterval(refreshNotifications,8000);
+  {% endif %}
   </script>
 </body>
 </html>
