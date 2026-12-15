@@ -64,19 +64,23 @@ CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
 
 
-PHOTO_DIR = Path(BASE_DIR) / "member_photos"
-LEGACY_PHOTO_DIR = Path(BASE_DIR) / "static" / "member_photos"
-PHOTO_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_PHOTO_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
-MERCH_QR_DIR = Path(BASE_DIR) / "static" / "merch_qr"
-MERCH_PROOF_DIR = Path(BASE_DIR) / "static" / "payment_proofs"
-QR_DIR = Path(BASE_DIR) / "static" / "qr_codes"
-BRANDING_DIR = Path(BASE_DIR) / "static" / "system_branding"
+MEDIA_DIRS = {
+    folder: Path(BASE_DIR) / folder
+    for folder in ("member_photos", "merch_qr", "payment_proofs", "qr_codes", "system_branding")
+}
+LEGACY_MEDIA_DIRS = {
+    folder: Path(BASE_DIR) / "static" / folder
+    for folder in MEDIA_DIRS
+}
+PHOTO_DIR = MEDIA_DIRS["member_photos"]
+MERCH_QR_DIR = MEDIA_DIRS["merch_qr"]
+MERCH_PROOF_DIR = MEDIA_DIRS["payment_proofs"]
+QR_DIR = MEDIA_DIRS["qr_codes"]
+BRANDING_DIR = MEDIA_DIRS["system_branding"]
 BRANDING_SETTINGS_PATH = Path(BASE_DIR) / "system_branding.json"
-MERCH_QR_DIR.mkdir(parents=True, exist_ok=True)
-MERCH_PROOF_DIR.mkdir(parents=True, exist_ok=True)
-QR_DIR.mkdir(parents=True, exist_ok=True)
-BRANDING_DIR.mkdir(parents=True, exist_ok=True)
+for media_dir in MEDIA_DIRS.values():
+    media_dir.mkdir(parents=True, exist_ok=True)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 
 DEFAULT_BRANDING = {
@@ -478,13 +482,16 @@ def inject_system_branding():
     }
 
 
-@app.route("/media/member_photos/<path:filename>")
-@app.route("/static/member_photos/<path:filename>")
-def serve_member_photo(filename):
+@app.route("/media/<folder>/<path:filename>")
+@app.route("/static/<folder>/<path:filename>")
+def serve_uploaded_media(folder, filename):
+    media_dir = MEDIA_DIRS.get(folder)
+    if media_dir is None:
+        abort(404)
     try:
-        return send_from_directory(PHOTO_DIR, filename)
+        return send_from_directory(media_dir, filename)
     except NotFound:
-        return send_from_directory(LEGACY_PHOTO_DIR, filename)
+        return send_from_directory(LEGACY_MEDIA_DIRS[folder], filename)
 
 
 def get_account(username):
@@ -1322,7 +1329,7 @@ def read_member_attendance(member_id):
 
 @app.before_request
 def restrict_access():
-    if request.endpoint in ("login", "logout", "forgot_password", "static", "serve_member_photo") or (request.endpoint or "").startswith("api."):
+    if request.endpoint in ("login", "logout", "forgot_password", "static", "serve_uploaded_media") or (request.endpoint or "").startswith("api."):
         return None
 
     if not session.get("access_role"):
@@ -1332,7 +1339,7 @@ def restrict_access():
     endpoint = request.endpoint or ""
 
     if session.get("must_change_password"):
-        allowed_for_password_change = {"member_detail", "own_profile", "change_profile_password", "logout", "static", "serve_member_photo", "login", "chat_unread", "merch_unread"}
+        allowed_for_password_change = {"member_detail", "own_profile", "change_profile_password", "logout", "static", "serve_uploaded_media", "login", "chat_unread", "merch_unread"}
         if endpoint not in allowed_for_password_change:
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
