@@ -92,32 +92,42 @@ class LoginBootstrapTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.headers["Location"].endswith("/dashboard"))
 
-    def test_member_photos_are_served_from_the_configured_media_directory(self):
+    def test_imported_and_legacy_uploaded_media_are_served_safely(self):
         with tempfile.TemporaryDirectory() as media_dir:
-            media_path = Path(media_dir) / "member_photos"
-            media_path.mkdir()
-            photo_path = media_path / "avatar.jpg"
-            photo_path.write_bytes(b"test image")
-            original_photo_dir = app.PHOTO_DIR
-            original_legacy_photo_dir = app.LEGACY_PHOTO_DIR
-            app.PHOTO_DIR = media_path
-            app.LEGACY_PHOTO_DIR = Path(media_dir) / "static" / "member_photos"
-            app.LEGACY_PHOTO_DIR.mkdir(parents=True)
-            (app.LEGACY_PHOTO_DIR / "legacy.jpg").write_bytes(b"legacy image")
-            self.addCleanup(setattr, app, "PHOTO_DIR", original_photo_dir)
-            self.addCleanup(setattr, app, "LEGACY_PHOTO_DIR", original_legacy_photo_dir)
+            media_root = Path(media_dir)
+            for folder in ("member_photos", "merch_qr"):
+                (media_root / folder).mkdir()
+                (media_root / "static" / folder).mkdir(parents=True)
+            (media_root / "member_photos" / "avatar.jpg").write_bytes(b"member image")
+            (media_root / "static" / "member_photos" / "legacy.jpg").write_bytes(b"legacy member image")
+            (media_root / "merch_qr" / "item.jpg").write_bytes(b"merch image")
+            (media_root / "static" / "merch_qr" / "legacy.jpg").write_bytes(b"legacy merch image")
+            original_media_dirs = app.MEDIA_DIRS.copy()
+            original_legacy_media_dirs = app.LEGACY_MEDIA_DIRS.copy()
+            app.MEDIA_DIRS.update({
+                folder: media_root / folder
+                for folder in ("member_photos", "merch_qr")
+            })
+            app.LEGACY_MEDIA_DIRS.update({
+                folder: media_root / "static" / folder
+                for folder in ("member_photos", "merch_qr")
+            })
+            self.addCleanup(app.MEDIA_DIRS.update, original_media_dirs)
+            self.addCleanup(app.LEGACY_MEDIA_DIRS.update, original_legacy_media_dirs)
 
             client = app.app.test_client()
             for url, expected in (
-                ("/media/member_photos/avatar.jpg", b"test image"),
-                ("/static/member_photos/avatar.jpg", b"test image"),
-                ("/media/member_photos/legacy.jpg", b"legacy image"),
+                ("/media/member_photos/avatar.jpg", b"member image"),
+                ("/media/member_photos/legacy.jpg", b"legacy member image"),
+                ("/media/merch_qr/item.jpg", b"merch image"),
+                ("/static/merch_qr/legacy.jpg", b"legacy merch image"),
             ):
                 with self.subTest(url=url):
                     response = client.get(url)
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.data, expected)
                     response.close()
+            self.assertEqual(client.get("/media/unlisted/file.jpg").status_code, 404)
 
     def test_chat_badge_counts_unread_messages_and_clears_after_reading(self):
         _replace_sheet("BigBikeChat.xlsx", "Chat Messages", [
