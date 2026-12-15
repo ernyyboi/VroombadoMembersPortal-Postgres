@@ -93,16 +93,30 @@ class LoginBootstrapTests(unittest.TestCase):
 
     def test_member_photos_are_served_from_the_configured_media_directory(self):
         with tempfile.TemporaryDirectory() as media_dir:
-            photo_path = Path(media_dir) / "avatar.jpg"
+            media_path = Path(media_dir) / "member_photos"
+            media_path.mkdir()
+            photo_path = media_path / "avatar.jpg"
             photo_path.write_bytes(b"test image")
             original_photo_dir = app.PHOTO_DIR
-            app.PHOTO_DIR = Path(media_dir)
+            original_legacy_photo_dir = app.LEGACY_PHOTO_DIR
+            app.PHOTO_DIR = media_path
+            app.LEGACY_PHOTO_DIR = Path(media_dir) / "static" / "member_photos"
+            app.LEGACY_PHOTO_DIR.mkdir(parents=True)
+            (app.LEGACY_PHOTO_DIR / "legacy.jpg").write_bytes(b"legacy image")
             self.addCleanup(setattr, app, "PHOTO_DIR", original_photo_dir)
+            self.addCleanup(setattr, app, "LEGACY_PHOTO_DIR", original_legacy_photo_dir)
 
-            response = app.app.test_client().get("/static/member_photos/avatar.jpg")
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.data, b"test image")
-            response.close()
+            client = app.app.test_client()
+            for url, expected in (
+                ("/media/member_photos/avatar.jpg", b"test image"),
+                ("/static/member_photos/avatar.jpg", b"test image"),
+                ("/media/member_photos/legacy.jpg", b"legacy image"),
+            ):
+                with self.subTest(url=url):
+                    response = client.get(url)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.data, expected)
+                    response.close()
 
     def test_chat_badge_counts_unread_messages_and_clears_after_reading(self):
         _replace_sheet("BigBikeChat.xlsx", "Chat Messages", [
