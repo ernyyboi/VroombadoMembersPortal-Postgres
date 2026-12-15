@@ -23,14 +23,15 @@ python import_excel_data.py --source-dir "<path-to-original-source-folder>" --me
 
 On Render, create the PostgreSQL database and web service first. For a database that has already been initialized by the service with empty sheets, pass `--replace` to import the original workbooks. Do this before members begin using the deployed app, since `--replace` replaces the imported sheet data. The importer reports row counts only, not the contents of member records.
 
-For a local PostgreSQL instance, create a virtual environment and install `requirements.txt`; set `DATABASE_URL`, `SECRET_KEY`, and `MEDIA_ROOT` (the default is `./media`), then start with `python app.py`. The optional `BOOTSTRAP_ADMIN_ID` and `BOOTSTRAP_ADMIN_PASSWORD` variables can create a first Super Admin on an otherwise empty account sheet; do not commit these values.
+For a local PostgreSQL instance, create a virtual environment and install `requirements.txt`; set `DATABASE_URL` and a private `SECRET_KEY`, then start with `python app.py`. To create or recover a Super Admin, set both `BOOTSTRAP_ADMIN_ID` and `BOOTSTRAP_ADMIN_PASSWORD` to the desired login ID and password. On startup, the app creates or updates that account without replacing other imported accounts. Remove the bootstrap variables after confirming you can sign in; never commit them.
 
 ## Deploy on Render
 
 1. Create a private GitHub repository and upload the contents of this folder. Review `git status` before pushing; confirm no `.xlsx`, `.env`, or uploaded media are included.
-2. In Render, choose **New → Blueprint**, connect the repository, and approve `render.yaml`. It provisions the web service, PostgreSQL, and a persistent media disk.
+2. In Render, create a PostgreSQL database and a web service for this repository. Configure `DATABASE_URL` to the database's internal connection string and set a private `SECRET_KEY`.
 3. Wait for the first deploy to create the PostgreSQL schema. Import your existing data using the one-time importer from a trusted machine that can connect to the Render database. Set `DATABASE_URL` to the Render database's external connection string for that import session only. `--media-dir` is a path on the machine running the importer; it does not point to Render's disk. Stage media locally, then transfer those files to the web service's mounted `/var/data` directory using a secure method before users sign in. Never place the database URL or member files in GitHub.
-4. Confirm `/api/health` reports `database: PostgreSQL`, then sign in using an imported account.
+4. After importing, set `BOOTSTRAP_ADMIN_ID` to the desired login ID and `BOOTSTRAP_ADMIN_PASSWORD` to a strong password in the web service's environment, then deploy. The startup process creates or resets that Super Admin in PostgreSQL without replacing other imported accounts.
+5. Sign in with the bootstrap ID and password, then remove both bootstrap variables from the service environment.
 
 Render's persistent disk is required because the portal stores uploaded media as files. The PostgreSQL database persists structured portal data; the disk persists user uploads across deploys. Back up both separately.
 

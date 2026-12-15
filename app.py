@@ -1,7 +1,8 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file, jsonify, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook as ExcelWorkbook
+from postgres_xlsx import ensure_sheet, initialize_database, load_workbook
 from datetime import datetime, date
 from pathlib import Path
 from werkzeug.utils import secure_filename
@@ -31,7 +32,9 @@ CHAT_DB = str(Path(BASE_DIR) / "BigBikeChat.xlsx")
 ANNOUNCEMENT_DB = str(Path(BASE_DIR) / "BigBikeAnnouncements.xlsx")
 
 app = Flask(__name__)
-app.secret_key = "offline-bigbike-club-local-only"
+app.secret_key = os.environ.get("SECRET_KEY")
+if not app.secret_key:
+    raise RuntimeError("SECRET_KEY must be configured.")
 app.register_blueprint(api)
 
 MEMBER_HEADERS = [
@@ -160,142 +163,108 @@ def get_branding_theme():
 
 
 def ensure_workbooks():
-    if not Path(MEMBER_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Members"
-        ws.append(MEMBER_HEADERS)
-        wb.save(MEMBER_DB)
-    else:
-        wb = load_workbook(MEMBER_DB)
-        ws = wb["Members"]
-        if str(ws.cell(1, 15).value or "") != "OR Expiration":
-            ws.cell(1, 15).value = "OR Expiration"
-        if str(ws.cell(1, 16).value or "") != "OR Number":
-            ws.cell(1, 16).value = "OR Number"
-        if str(ws.cell(1, 17).value or "") != "Renewal Date":
-            ws.cell(1, 17).value = "Renewal Date"
-        if str(ws.cell(1, 18).value or "") != "License Expiration":
-            ws.cell(1, 18).value = "License Expiration"
-        if str(ws.cell(1, 19).value or "") != "License Renewal Date":
-            ws.cell(1, 19).value = "License Renewal Date"
-        if str(ws.cell(1, 20).value or "") != "Photo":
-            ws.cell(1, 20).value = "Photo"
-        if str(ws.cell(1, 21).value or "") != "Role":
-            ws.cell(1, 21).value = "Role"
-        wb.save(MEMBER_DB)
+    initialize_database()
+    workbook_sheets = (
+        (MEMBER_DB, "Members", MEMBER_HEADERS),
+        (EVENT_DB, "Events", EVENT_HEADERS),
+        (ATTENDANCE_DB, "Attendance", ATTENDANCE_HEADERS),
+        (ACCOUNT_DB, "Accounts", ACCOUNT_HEADERS),
+        (MERCH_DB, "Merchandise", MERCH_HEADERS),
+        (MERCH_PAYMENT_DB, "Merch Payments", MERCH_PAYMENT_HEADERS),
+        (CHAT_DB, "Chat Messages", CHAT_HEADERS),
+        (ANNOUNCEMENT_DB, "Announcements", ANNOUNCEMENT_HEADERS),
+    )
+    for file_name, sheet_name, headers in workbook_sheets:
+        ensure_sheet(file_name, sheet_name, headers)
 
-    if not Path(EVENT_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Events"
-        ws.append(EVENT_HEADERS)
-        wb.save(EVENT_DB)
-    else:
-        wb = load_workbook(EVENT_DB)
-        ws = wb["Events"]
-        if str(ws.cell(1, 13).value or "") != "Event Type":
-            ws.cell(1, 13).value = "Event Type"
-        if str(ws.cell(1, 14).value or "") != "Event Progress":
-            ws.cell(1, 14).value = "Event Progress"
-        wb.save(EVENT_DB)
+    for file_name, sheet_name, headers in workbook_sheets:
+        wb = load_workbook(file_name)
+        ws = wb[sheet_name]
+        for column, header in enumerate(headers, start=1):
+            if str(ws.cell(1, column).value or "") != header:
+                ws.cell(1, column).value = header
+        wb.save(file_name)
+        wb.close()
 
-    if not Path(ATTENDANCE_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Attendance"
-        ws.append(ATTENDANCE_HEADERS)
-        wb.save(ATTENDANCE_DB)
+    wb = load_workbook(MEMBER_DB, read_only=True)
+    member_ws = wb["Members"]
+    members = list(member_ws.iter_rows(min_row=2, values_only=True))
+    wb.close()
 
-    if not Path(ACCOUNT_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Accounts"
-        ws.append(ACCOUNT_HEADERS)
-        ws.append(["VMC-2026-0000", "VMC-2026-0000", "", "Super Admin", "Yes", "No"])
-        wb.save(ACCOUNT_DB)
-    else:
+    wb = load_workbook(ACCOUNT_DB)
+    ws = wb["Accounts"]
+    for member_row in members:
+        member_id = str(member_row[0] or "").strip()
+        if not member_id:
+            continue
+        member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
+        access_role = "Admin" if member_role in ("Admin", "President") else (
+            "Super Admin" if member_role == "Super Admin" else "Member"
+        )
+        account_row = next(
+            (
+                row_number
+                for row_number in range(2, ws.max_row + 1)
+                if str(ws.cell(row_number, 1).value or "").casefold() == member_id.casefold()
+            ),
+            None,
+        )
+        if account_row is None:
+            ws.append([
+                member_id, member_id, generate_password_hash(member_id),
+                access_role, "Yes", "Yes",
+            ])
+            continue
+
+        if not str(ws.cell(account_row, 3).value or ""):
+            ws.cell(account_row, 3).value = generate_password_hash(member_id)
+            ws.cell(account_row, 6).value = "Yes"
+        ws.cell(account_row, 4).value = access_role
+        if not str(ws.cell(account_row, 5).value or ""):
+            ws.cell(account_row, 5).value = "Yes"
+    wb.save(ACCOUNT_DB)
+    wb.close()
+
+    admin_id = os.environ.get("BOOTSTRAP_ADMIN_ID", "").strip()
+    admin_password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "")
+    if bool(admin_id) != bool(admin_password):
+        raise RuntimeError("Set both BOOTSTRAP_ADMIN_ID and BOOTSTRAP_ADMIN_PASSWORD.")
+    if admin_id:
         wb = load_workbook(ACCOUNT_DB)
         ws = wb["Accounts"]
-        if ws.max_row == 1:
-            ws.append(["VMC-2026-0000", "VMC-2026-0000", "", "Super Admin", "Yes", "No"])
-            wb.save(ACCOUNT_DB)
-        for row_number in range(2, ws.max_row + 1):
-            if str(ws.cell(row_number, 4).value or "") == "Super Admin":
-                ws.cell(row_number, 1).value = "VMC-2026-0000"
-                ws.cell(row_number, 2).value = "VMC-2026-0000"
-                if not str(ws.cell(row_number, 3).value or ""):
-                    ws.cell(row_number, 3).value = generate_password_hash("VMC-2026-0000")
-                ws.cell(row_number, 5).value = "Yes"
-                ws.cell(row_number, 6).value = "Yes"
-
-        member_wb = load_workbook(MEMBER_DB, read_only=True)
-        member_ws = member_wb["Members"]
-        for member_row in member_ws.iter_rows(min_row=2, values_only=True):
-            member_id = str(member_row[0] or "").strip()
-            if not member_id:
-                continue
-            found = False
-            for account_row in range(2, ws.max_row + 1):
-                if str(ws.cell(account_row, 1).value or "").upper() == member_id.upper():
-                    found = True
-                    if str(ws.cell(account_row, 3).value or "") == "":
-                        ws.cell(account_row, 3).value = generate_password_hash(member_id)
-                        ws.cell(account_row, 6).value = "Yes"
-                    if member_id != "VMC-2026-0000":
-                        ws.cell(account_row, 2).value = member_id
-                        member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
-                        access_role = "Admin" if member_role in ("Admin", "President") else (
-                            "Super Admin" if member_role == "Super Admin" else "Member"
-                        )
-                        ws.cell(account_row, 4).value = access_role
-                    ws.cell(account_row, 5).value = "Yes"
-                    ws.cell(account_row, 6).value = "No"
-                    break
-            if not found:
-                member_role = str(member_row[20] or "Member") if len(member_row) > 20 else "Member"
-                access_role = "Admin" if member_role in ("Admin", "President") else (
-                    "Super Admin" if member_role == "Super Admin" else "Member"
-                )
-                ws.append([member_id, member_id, generate_password_hash(member_id), access_role, "Yes", "No"])
-        member_wb.close()
+        existing = next(
+            (
+                row_number
+                for row_number in range(2, ws.max_row + 1)
+                if admin_id.casefold() in {
+                    str(ws.cell(row_number, 1).value or "").casefold(),
+                    str(ws.cell(row_number, 2).value or "").casefold(),
+                }
+            ),
+            None,
+        )
+        if existing is None:
+            ws.append([
+                admin_id, admin_id, generate_password_hash(admin_password),
+                "Super Admin", "Yes", "No",
+            ])
+            member_id = admin_id
+        else:
+            ws.cell(existing, 3).value = generate_password_hash(admin_password)
+            ws.cell(existing, 4).value = "Super Admin"
+            ws.cell(existing, 5).value = "Yes"
+            ws.cell(existing, 6).value = "No"
+            member_id = str(ws.cell(existing, 1).value or "").strip()
         wb.save(ACCOUNT_DB)
-
-    if not Path(MERCH_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Merchandise"
-        ws.append(MERCH_HEADERS)
-        wb.save(MERCH_DB)
-    else:
-        wb = load_workbook(MERCH_DB)
-        ws = wb["Merchandise"]
-        if str(ws.cell(1, 9).value or "") != "Status":
-            ws.cell(1, 9).value = "Status"
-        if str(ws.cell(1, 10).value or "") != "Available Date":
-            ws.cell(1, 10).value = "Available Date"
-        wb.save(MERCH_DB)
-
-    if not Path(MERCH_PAYMENT_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Merch Payments"
-        ws.append(MERCH_PAYMENT_HEADERS)
-        wb.save(MERCH_PAYMENT_DB)
-
-    if not Path(CHAT_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Chat Messages"
-        ws.append(CHAT_HEADERS)
-        wb.save(CHAT_DB)
-
-    if not Path(ANNOUNCEMENT_DB).exists():
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Announcements"
-        ws.append(ANNOUNCEMENT_HEADERS)
-        wb.save(ANNOUNCEMENT_DB)
+        wb.close()
+        member_wb = load_workbook(MEMBER_DB)
+        member_ws = member_wb["Members"]
+        for row_number in range(2, member_ws.max_row + 1):
+            if str(member_ws.cell(row_number, 1).value or "").casefold() == member_id.casefold():
+                member_ws.cell(row_number, 21).value = "Super Admin"
+                member_wb.save(MEMBER_DB)
+                break
+        member_wb.close()
 
 
 def next_member_id():
@@ -1899,7 +1868,7 @@ def export_report(report_key):
     selected_sections = report_sections if report_key == "all" else [
         section for section in report_sections if section["key"] == report_key
     ]
-    workbook = Workbook()
+    workbook = ExcelWorkbook()
     workbook.remove(workbook.active)
     for section in selected_sections:
         worksheet = workbook.create_sheet(section["title"][:31])
