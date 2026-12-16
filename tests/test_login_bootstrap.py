@@ -71,9 +71,50 @@ os.environ["BOOTSTRAP_ADMIN_ID"] = "MEM-1"
 os.environ["BOOTSTRAP_ADMIN_PASSWORD"] = "test-only-new-password"
 
 import app
+app.get_setting = lambda key, default=None: default
+app.set_setting = lambda key, value: None
 
 
 class LoginBootstrapTests(unittest.TestCase):
+    def test_dashboard_layout_is_shared_and_admin_only(self):
+        stored_settings = {}
+        original_get_setting = app.get_setting
+        original_set_setting = app.set_setting
+        app.get_setting = lambda key, default=None: stored_settings.get(key, default)
+        app.set_setting = lambda key, value: stored_settings.__setitem__(key, value)
+        self.addCleanup(setattr, app, "get_setting", original_get_setting)
+        self.addCleanup(setattr, app, "set_setting", original_set_setting)
+
+        layout = {
+            "order": list(reversed(app.DASHBOARD_PANEL_IDS)),
+            "hidden": ["birthdays", "schedule"],
+        }
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Admin"
+            session["member_id"] = "MEM-1"
+
+        response = client.post("/dashboard/layout", json=layout)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(stored_settings["dashboard_layout"], layout)
+        self.assertEqual(response.json["layout"], layout)
+        dashboard_response = client.get("/dashboard")
+        dashboard_html = dashboard_response.get_data(as_text=True)
+        self.assertIn('data-dashboard-panel="birthdays" style="order:0" hidden', dashboard_html)
+        self.assertIn('data-dashboard-panel="announcements" style="order:1"', dashboard_html)
+        self.assertIn('data-dashboard-panel="schedule" style="order:2"', dashboard_html)
+
+        member_client = app.app.test_client()
+        with member_client.session_transaction() as session:
+            session["access_role"] = "Member"
+            session["member_id"] = "MEM-2"
+        denied = member_client.post("/dashboard/layout", json=layout)
+        self.assertEqual(denied.status_code, 403)
+
+        invalid = client.post("/dashboard/layout", json={"order": [["invalid"]], "hidden": []})
+        self.assertEqual(invalid.status_code, 400)
+
     def test_announcements_expire_after_30_days(self):
         now = datetime(2026, 12, 16, 12, 0)
         recent = ["ANN-1", "Admin", "Recent", "Message", "2026-11-17 12:00 PM"]

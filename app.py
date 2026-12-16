@@ -3,7 +3,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.exceptions import NotFound
 from functools import wraps
 from openpyxl import Workbook as ExcelWorkbook
-from postgres_xlsx import ensure_sheet, initialize_database, load_workbook
+from postgres_xlsx import ensure_sheet, get_setting, initialize_database, load_workbook, set_setting
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from werkzeug.utils import secure_filename
@@ -70,6 +70,28 @@ MERCH_PAYMENT_HEADERS = ["Payment ID", "Member ID", "Member Name", "Merch ID", "
 CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
 CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
+DASHBOARD_PANEL_IDS = (
+    "stats", "recent-members", "hierarchy", "expiration-warnings",
+    "schedule", "announcements", "birthdays",
+)
+
+
+def normalize_dashboard_layout(value):
+    default_layout = {"order": list(DASHBOARD_PANEL_IDS), "hidden": []}
+    if not isinstance(value, dict):
+        return default_layout
+    order = value.get("order")
+    hidden = value.get("hidden")
+    if (
+        not isinstance(order, list)
+        or len(order) != len(DASHBOARD_PANEL_IDS)
+        or any(not isinstance(panel_id, str) for panel_id in order)
+        or set(order) != set(DASHBOARD_PANEL_IDS)
+        or not isinstance(hidden, list)
+        or any(panel_id not in DASHBOARD_PANEL_IDS for panel_id in hidden)
+    ):
+        return default_layout
+    return {"order": order, "hidden": list(dict.fromkeys(hidden))}
 
 
 ALLOWED_PHOTO_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
@@ -723,6 +745,31 @@ def count_event_attendees(event_id):
 ensure_workbooks()
 
 
+@app.route("/dashboard/layout", methods=["POST"])
+def save_dashboard_layout():
+    if session.get("access_role") not in ("Admin", "Super Admin"):
+        return jsonify({"error": "Only Admin and Super Admin can customize the dashboard."}), 403
+
+    layout = request.get_json(silent=True)
+    if not isinstance(layout, dict):
+        return jsonify({"error": "A dashboard layout object is required."}), 400
+    order = layout.get("order")
+    hidden = layout.get("hidden")
+    if (
+        not isinstance(order, list)
+        or len(order) != len(DASHBOARD_PANEL_IDS)
+        or any(not isinstance(panel_id, str) for panel_id in order)
+        or set(order) != set(DASHBOARD_PANEL_IDS)
+        or not isinstance(hidden, list)
+        or any(panel_id not in DASHBOARD_PANEL_IDS for panel_id in hidden)
+    ):
+        return jsonify({"error": "The dashboard layout contains invalid panels."}), 400
+
+    saved_layout = {"order": order, "hidden": list(dict.fromkeys(hidden))}
+    set_setting("dashboard_layout", saved_layout)
+    return jsonify({"layout": saved_layout})
+
+
 @app.route("/")
 @app.route("/", methods=["GET", "POST"])
 @app.route("/bigbike", methods=["GET", "POST"])
@@ -790,6 +837,7 @@ def dashboard():
     wb.close()
     current_announcements = [row for row in announcement_rows if announcement_is_recent(row)]
     announcements = list(reversed(current_announcements[-20:]))
+    dashboard_layout = normalize_dashboard_layout(get_setting("dashboard_layout"))
 
     upcoming_events = []
     event_cutoff = today - timedelta(days=3)
@@ -835,6 +883,7 @@ def dashboard():
                            birthdays_by_month=current_month_birthdays,
                            current_month_name=month_names[today.month - 1],
                            month_names=month_names, announcements=announcements,
+                           dashboard_layout=dashboard_layout,
                            own_expirations=own_expirations,
                            role_hierarchy=role_hierarchy,
                            can_post_announcements=session.get("access_role") in ("Admin", "Super Admin"))
@@ -1390,7 +1439,7 @@ def restrict_access():
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "merch_unread"}
+        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "merch_unread"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
