@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file, send_from_directory, jsonify, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.exceptions import NotFound
+from itsdangerous import BadSignature, URLSafeSerializer
 from functools import wraps
 from openpyxl import Workbook as ExcelWorkbook
 from postgres_xlsx import ensure_sheet, get_setting, initialize_database, load_workbook, set_setting
@@ -1103,26 +1104,14 @@ def event_attendance(event_id):
                 flash("Unable to update event status.", "danger")
             return redirect(url_for("event_attendance", event_id=event_id))
 
-        if access_role == "Member" and event_status not in ("open", "scheduled"):
-            flash("Attendance registration is only available while the event is open.", "danger")
-            return redirect(url_for("event_attendance", event_id=event_id))
+        if not is_admin:
+            flash("Use the Attendance Scanner to register your attendance.", "warning")
+            return redirect(url_for("attendance_scanner"))
 
         member_id = request.form.get("member_id", "").strip()
         member_name = request.form.get("member_name", "").strip()
         attendance = request.form.get("attendance", "Pending")
         remarks = request.form.get("remarks", "").strip()
-        if access_role == "Member":
-            member_id = str(session.get("member_id") or "")
-            matched_session_member = next(
-                (row for row in read_members() if str(row[0] or "") == member_id), None
-            )
-            if not matched_session_member:
-                flash("Your member profile could not be found.", "danger")
-                return redirect(url_for("event_attendance", event_id=event_id))
-            member_name = str(matched_session_member[1] or "")
-            attendance = "Present"
-            remarks = "Member self-registration"
-
         if not member_id:
             flash("Member ID is required.", "danger")
             return redirect(url_for("event_attendance", event_id=event_id))
@@ -1161,39 +1150,61 @@ def event_attendance(event_id):
             ws.append(values)
 
         wb.save(ATTENDANCE_DB)
+        wb.close()
         flash("Attendance saved successfully.", "success")
         return redirect(url_for("event_attendance", event_id=event_id))
 
     members = read_members()
     records = read_attendance(event_id)
     recorded_ids = {str(row[2] or "") for row in records}
-    member_attendance_allowed = access_role == "Member" and event_status in ("open", "scheduled")
     return render_template("attendance.html", event=event, members=members,
                            records=records, recorded_ids=recorded_ids,
-                           member_attendance_allowed=member_attendance_allowed,
                            is_admin=is_admin)
 
 
-@app.route("/events/<event_id>/scan-attendance", methods=["POST"])
-def scan_member_attendance(event_id):
+@app.route("/events/<event_id>/attendance-qr")
+def event_attendance_qr(event_id):
     if session.get("access_role") not in ("Admin", "Super Admin"):
-        flash("QR attendance scanning is available to administrators only.", "danger")
-        return redirect(url_for("events"))
+        abort(403)
+    if get_event(event_id) is None:
+        abort(404)
 
+    token = URLSafeSerializer(app.secret_key, salt="event-attendance-qr").dumps(event_id)
+    response = send_file(make_qr_image("bigbike-attendance:" + token), mimetype="image/png")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/attendance-scanner", methods=["GET", "POST"])
+def attendance_scanner():
+    if session.get("access_role") != "Member" or not session.get("member_id"):
+        if request.method == "POST":
+            return jsonify(error="Attendance scanning is available to signed-in members only."), 403
+        abort(403)
+    if request.method == "GET":
+        return render_template("attendance_scanner.html")
+
+    data = request.get_json(silent=True)
+    code = data.get("code") if isinstance(data, dict) else None
+    prefix = "bigbike-attendance:"
+    if not isinstance(code, str) or not code.startswith(prefix) or len(code) > 1024:
+        return jsonify(error="Invalid QR code. Scan an event attendance QR code."), 400
+    try:
+        event_id = URLSafeSerializer(app.secret_key, salt="event-attendance-qr").loads(code[len(prefix):])
+    except BadSignature:
+        return jsonify(error="Invalid QR code. Scan an event attendance QR code."), 400
+    if not isinstance(event_id, str):
+        return jsonify(error="Invalid event QR code."), 400
     event = get_event(event_id)
     if event is None:
-        flash("Event not found.", "danger")
-        return redirect(url_for("events"))
+        return jsonify(error="This event no longer exists."), 404
+    if str(event[11] or "Open").strip().casefold() not in ("open", "scheduled", "ongoing"):
+        return jsonify(error="Attendance is closed for this event."), 400
 
-    member_id = request.form.get("member_id", "").strip()
-    if not member_id.startswith("VMC-"):
-        flash("Invalid barcode. Scan a member barcode.", "danger")
-        return redirect(url_for("event_attendance", event_id=event_id))
-
+    member_id = str(session["member_id"])
     matched_member = next((row for row in read_members() if str(row[0] or "") == member_id), None)
     if matched_member is None:
-        flash("Member not found.", "danger")
-        return redirect(url_for("event_attendance", event_id=event_id))
+        return jsonify(error="Your member profile could not be found."), 404
 
     expired_messages = []
     or_expiration = parse_expiration(matched_member[14])
@@ -1203,8 +1214,7 @@ def scan_member_attendance(event_id):
     if license_expiration and license_expiration < date.today():
         expired_messages.append("License Expiration expired on " + license_expiration.isoformat())
     if expired_messages:
-        flash("Attendance blocked: " + "; ".join(expired_messages), "danger")
-        return redirect(url_for("event_attendance", event_id=event_id))
+        return jsonify(error="Attendance blocked: " + "; ".join(expired_messages) + ". Please renew before registering."), 400
 
     wb = load_workbook(ATTENDANCE_DB)
     ws = wb["Attendance"]
@@ -1214,8 +1224,12 @@ def scan_member_attendance(event_id):
             found_row = row_number
             break
 
+    if found_row and str(ws.cell(found_row, 5).value or "").strip().casefold() == "present":
+        wb.close()
+        return jsonify(message="Your attendance was already recorded for " + str(event[1]) + ".")
+
     values = [event_id, event[1], member_id, str(matched_member[1] or ""), "Present",
-              datetime.now().strftime("%Y-%m-%d %I:%M %p"), "Member barcode scan"]
+              datetime.now().strftime("%Y-%m-%d %I:%M %p"), "Event QR scan"]
     if found_row:
         for column, value in enumerate(values, start=1):
             ws.cell(found_row, column).value = value
@@ -1223,8 +1237,7 @@ def scan_member_attendance(event_id):
         ws.append(values)
     wb.save(ATTENDANCE_DB)
     wb.close()
-    flash("Attendance recorded from Member Barcode.", "success")
-    return redirect(url_for("event_attendance", event_id=event_id))
+    return jsonify(message="Attendance recorded for " + str(event[1]) + ".")
 
 
 @app.route("/members/<member_id>/edit", methods=["POST"])
@@ -1439,7 +1452,7 @@ def restrict_access():
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "scan_member_attendance", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "merch_unread"}
+        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "attendance_scanner", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "merch_unread"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
