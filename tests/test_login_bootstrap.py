@@ -74,6 +74,41 @@ import app
 
 
 class LoginBootstrapTests(unittest.TestCase):
+    def test_announcements_expire_after_30_days(self):
+        now = datetime(2026, 12, 16, 12, 0)
+        recent = ["ANN-1", "Admin", "Recent", "Message", "2026-11-17 12:00 PM"]
+        at_cutoff = ["ANN-2", "Admin", "Cutoff", "Message", "2026-11-16 12:00 PM"]
+        expired = ["ANN-3", "Admin", "Expired", "Message", "2026-11-16 11:59 AM"]
+        malformed = ["ANN-4", "Admin", "Invalid", "Message", "not a date"]
+
+        self.assertTrue(app.announcement_is_recent(recent, now))
+        self.assertTrue(app.announcement_is_recent(at_cutoff, now))
+        self.assertFalse(app.announcement_is_recent(expired, now))
+        self.assertFalse(app.announcement_is_recent(malformed, now))
+
+    def test_dashboard_hides_announcements_older_than_30_days(self):
+        now = datetime.now()
+        announcement_sheet = _sheets["BigBikeAnnouncements.xlsx"]
+        self.addCleanup(_sheets.__setitem__, "BigBikeAnnouncements.xlsx", announcement_sheet)
+        _replace_sheet("BigBikeAnnouncements.xlsx", "Announcements", [
+            ["Announcement ID", "Posted By", "Title", "Message", "Posted At"],
+            ["ANN-RECENT", "Admin", "Recent notice", "Visible message",
+             now.strftime("%Y-%m-%d %I:%M %p")],
+            ["ANN-EXPIRED", "Admin", "Old notice", "Hidden message",
+             (now - timedelta(days=31)).strftime("%Y-%m-%d %I:%M %p")],
+        ])
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Admin"
+            session["member_id"] = "MEM-1"
+
+        response = client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Recent notice", html)
+        self.assertNotIn("Old notice", html)
+
     def test_president_and_founder_roles_receive_admin_access(self):
         self.assertEqual(app.member_role_to_access_role("President"), "Admin")
         self.assertEqual(app.member_role_to_access_role("Founder"), "Admin")
