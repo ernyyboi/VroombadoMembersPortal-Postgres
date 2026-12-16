@@ -18,6 +18,8 @@ import smtplib
 import secrets
 import string
 import colorsys
+import hashlib
+import time
 from collections import Counter
 from email.message import EmailMessage
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -70,6 +72,7 @@ MERCH_READ_HEADERS = ["Member ID", "Last Read Created At"]
 MERCH_PAYMENT_HEADERS = ["Payment ID", "Member ID", "Member Name", "Merch ID", "Merch Name", "Quantity", "Total Amount", "Payment Method", "Payment Status", "Proof Photo", "Reference Number", "Payment Date", "Verified By"]
 CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
 CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
+ONLINE_PRESENCE_SECONDS = 90
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
 DASHBOARD_PANEL_IDS = (
     "stats", "recent-members", "hierarchy", "expiration-warnings",
@@ -1452,7 +1455,7 @@ def restrict_access():
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "attendance_scanner", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "merch_unread"}
+        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "attendance_scanner", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "chat_online", "merch_unread"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
@@ -2208,8 +2211,46 @@ def count_unread_chat_messages(member_id):
     return unread_count
 
 
+def presence_setting_key(member_id):
+    normalized_id = str(member_id or "").strip().casefold()
+    return "online_presence_" + hashlib.sha256(normalized_id.encode("utf-8")).hexdigest()
+
+
+def mark_member_online(member_id):
+    if str(member_id or "").strip():
+        set_setting(presence_setting_key(member_id), time.time())
+
+
+@app.route("/chat/online")
+def chat_online():
+    now = time.time()
+    names = {
+        str(row[0] or "").strip().casefold(): str(row[1] or row[0]).strip()
+        for row in read_members() if str(row[0] or "").strip()
+    }
+    online = []
+    seen = set()
+    for account in read_accounts():
+        member_id = str(account[0] or "").strip()
+        key = member_id.casefold()
+        if not key or key in seen or str(account[4] or "Yes").strip().casefold() != "yes":
+            continue
+        seen.add(key)
+        try:
+            last_seen = float(get_setting(presence_setting_key(member_id)) or 0)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= now - last_seen <= ONLINE_PRESENCE_SECONDS:
+            online.append({"name": names.get(key) or str(account[1] or member_id)})
+    online.sort(key=lambda member: member["name"].casefold())
+    response = jsonify(online)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.route("/chat", methods=["GET", "POST"])
 def chat_room():
+    mark_member_online(str(session.get("member_id") or ""))
     if request.method == "POST":
         message = request.form.get("message", "").strip()
         if not message:
@@ -2264,6 +2305,7 @@ def chat_messages():
 @app.route("/chat/unread")
 def chat_unread():
     member_id = str(session.get("member_id") or "")
+    mark_member_online(member_id)
     return jsonify({"count": count_unread_chat_messages(member_id)})
 
 
