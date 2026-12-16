@@ -4,7 +4,7 @@ from werkzeug.exceptions import NotFound
 from functools import wraps
 from openpyxl import Workbook as ExcelWorkbook
 from postgres_xlsx import ensure_sheet, initialize_database, load_workbook
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from pathlib import Path
 from werkzeug.utils import secure_filename
 import uuid
@@ -441,6 +441,33 @@ def parse_expiration(value):
     return None
 
 
+def announcement_is_recent(row, now=None):
+    if len(row) <= 4 or not row[4]:
+        return False
+
+    posted_value = row[4]
+    if isinstance(posted_value, datetime):
+        posted_at = posted_value
+    elif isinstance(posted_value, date):
+        posted_at = datetime.combine(posted_value, datetime.min.time())
+    else:
+        posted_text = str(posted_value).strip()
+        try:
+            posted_at = datetime.strptime(posted_text, "%Y-%m-%d %I:%M %p")
+        except ValueError:
+            try:
+                posted_at = datetime.fromisoformat(posted_text)
+            except ValueError:
+                return False
+
+    reference_time = now or datetime.now()
+    if posted_at.tzinfo is not None:
+        posted_at = posted_at.astimezone().replace(tzinfo=None)
+    if reference_time.tzinfo is not None:
+        reference_time = reference_time.astimezone().replace(tzinfo=None)
+    return posted_at >= reference_time - timedelta(days=30)
+
+
 def president_is_assigned():
     wb = load_workbook(MEMBER_DB, read_only=True)
     ws = wb["Members"]
@@ -761,7 +788,8 @@ def dashboard():
     ws = wb["Announcements"]
     announcement_rows = [row for row in ws.iter_rows(min_row=2, values_only=True) if any(row)]
     wb.close()
-    announcements = list(reversed(announcement_rows[-20:]))
+    current_announcements = [row for row in announcement_rows if announcement_is_recent(row)]
+    announcements = list(reversed(current_announcements[-20:]))
 
     upcoming_events = []
     for row in events:
