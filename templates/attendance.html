@@ -15,17 +15,9 @@
 </section>
 
 <section class="grid-two attendance-grid">
-  {% if session.access_role in ['Admin','Super Admin'] or member_attendance_allowed %}
+  {% if session.access_role in ['Admin','Super Admin'] %}
   <article class="panel">
     <h2>Register Attendance</h2>
-    {% if session.access_role == 'Member' %}
-    <form method="post" class="form-card attendance-form">
-      <p>Register your attendance for this open event.</p>
-      <input type="hidden" name="member_id" value="{{ session.member_id }}">
-      <input type="hidden" name="member_name" value="{{ logged_in_user_name }}">
-      <button class="btn primary" type="submit">Register My Attendance</button>
-    </form>
-    {% else %}
     <form method="post" class="form-card attendance-form">
       <label>Member ID
         <div class="member-search-row">
@@ -46,12 +38,12 @@
       </label>
       <button class="btn primary" type="submit">Save Attendance</button>
     </form>
-    {% endif %}
   </article>
   {% elif session.access_role == 'Member' %}
   <article class="panel">
-    <h2>Attendance Registration Closed</h2>
-    <p>{% if (event[11] or '')|lower == 'completed' %}This event is completed. Attendance registration is no longer available.{% elif (event[11] or '')|lower == 'ongoing' %}This event is ongoing. Members cannot register attendance now; an administrator may record attendance.{% else %}Attendance registration is not available for this event status.{% endif %}</p>
+    <h2>Scan QR for Attendance</h2>
+    <p>Use the Attendance Scanner to scan this event's QR code and record your attendance.</p>
+    <a class="btn primary" href="{{ url_for('attendance_scanner') }}">Open Attendance Scanner</a>
   </article>
   {% endif %}
 
@@ -96,15 +88,9 @@
 {% if session.access_role in ['Admin','Super Admin'] %}
 <section class="panel event-qr-panel">
   <div class="qr-scanner-box">
-    <h2>Scan Member QR Code</h2>
-    <p class="qr-status" id="attendanceScannerStatus" aria-live="polite">Start the camera and scan a member QR code.</p>
-    <div class="attendance-qr-reader">
-      <video id="attendanceScannerVideo" class="attendance-qr-video" autoplay muted playsinline hidden></video>
-      <div class="actions attendance-qr-controls">
-        <button id="attendanceScannerStart" type="button" class="btn primary" onclick="startAttendanceScanner()">Start camera</button>
-        <button id="attendanceScannerStop" type="button" class="btn secondary" onclick="stopAttendanceScanner()" hidden>Stop camera</button>
-      </div>
-    </div>
+    <h2>Scan QR for Attendance</h2>
+    <p>Members can scan this event's QR code using Attendance Scanner to record their attendance.</p>
+    <img src="{{ url_for('event_attendance_qr', event_id=event[0]) }}" alt="Attendance QR code for {{ event[1] }}" width="240" height="240">
   </div>
 </section>
 {% endif %}
@@ -144,107 +130,5 @@ function confirmMemberSelection(){
   closeMemberSearch();
 }
 
-const scanAttendanceUrl={{ url_for('scan_member_attendance', event_id=event[0])|tojson }};
-let attendanceQrDetector=null;
-let attendanceQrStream=null;
-let attendanceScanTimer=null;
-let attendanceScanSubmitted=false;
-
-async function startAttendanceScanner(){
-  const status=document.getElementById('attendanceScannerStatus');
-  if(!('BarcodeDetector' in window)){
-    status.textContent='QR camera scanning is not supported in this browser. Use Chrome or Edge.';
-    return;
-  }
-  if(!navigator.mediaDevices?.getUserMedia){
-    status.textContent='Camera access requires a secure HTTPS connection and browser permission.';
-    return;
-  }
-  if(attendanceQrStream)return;
-
-  try{
-    attendanceQrDetector=new BarcodeDetector({formats:['qr_code']});
-    attendanceQrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-    const video=document.getElementById('attendanceScannerVideo');
-    video.srcObject=attendanceQrStream;
-    video.hidden=false;
-    document.getElementById('attendanceScannerStart').hidden=true;
-    document.getElementById('attendanceScannerStop').hidden=false;
-    await video.play();
-    status.textContent='Camera active. Point it at a member QR code.';
-    scanAttendanceFrame();
-  }catch(error){
-    stopAttendanceScanner(false);
-    status.textContent='Camera unavailable: '+error.message;
-  }
-}
-
-async function scanAttendanceFrame(){
-  if(!attendanceQrStream)return;
-  const video=document.getElementById('attendanceScannerVideo');
-  if(video.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA){
-    try{
-      const detections=await attendanceQrDetector.detect(video);
-      if(detections.length){
-        await onAttendanceQrDecoded(detections[0].rawValue);
-        if(attendanceScanSubmitted)return;
-      }
-    }catch(error){
-      stopAttendanceScanner(false);
-      document.getElementById('attendanceScannerStatus').textContent='QR scan failed: '+error.message;
-      return;
-    }
-  }
-  if(attendanceQrStream)attendanceScanTimer=setTimeout(scanAttendanceFrame,250);
-}
-
-async function onAttendanceQrDecoded(decodedText){
-  if(attendanceScanSubmitted)return;
-  const memberId=decodedText.trim();
-  if(!/^VMC-\d{4}-\d{4}$/.test(memberId)){
-    document.getElementById('attendanceScannerStatus').textContent='QR code is not a valid member ID. Scan a member QR code.';
-    return;
-  }
-
-  attendanceScanSubmitted=true;
-  document.getElementById('attendanceScannerStatus').textContent='Member QR code detected. Recording attendance…';
-  stopAttendanceScanner(false);
-  try{
-    const form=new FormData();
-    form.append('member_id',memberId);
-    const response=await fetch(scanAttendanceUrl,{method:'POST',body:form,redirect:'follow'});
-    if(response.redirected){
-      window.location.assign(response.url);
-      return;
-    }
-    window.location.reload();
-  }catch(error){
-    attendanceScanSubmitted=false;
-    document.getElementById('attendanceScannerStatus').textContent='Could not record attendance: '+error.message;
-  }
-}
-
-function stopAttendanceScanner(showStatus=true){
-  if(attendanceScanTimer)clearTimeout(attendanceScanTimer);
-  attendanceScanTimer=null;
-  if(attendanceQrStream)attendanceQrStream.getTracks().forEach(track=>track.stop());
-  attendanceQrStream=null;
-  attendanceQrDetector=null;
-  const video=document.getElementById('attendanceScannerVideo');
-  video.srcObject=null;
-  video.hidden=true;
-  document.getElementById('attendanceScannerStart').hidden=false;
-  document.getElementById('attendanceScannerStop').hidden=true;
-  if(showStatus)document.getElementById('attendanceScannerStatus').textContent='Camera stopped. Start it again to scan a member QR code.';
-}
-
-window.addEventListener('pagehide',()=>stopAttendanceScanner(false));
-if(!('BarcodeDetector' in window)){
-  document.getElementById('attendanceScannerStart').disabled=true;
-  document.getElementById('attendanceScannerStatus').textContent='QR camera scanning is not supported in this browser. Use Chrome or Edge.';
-}else if(!navigator.mediaDevices?.getUserMedia){
-  document.getElementById('attendanceScannerStart').disabled=true;
-  document.getElementById('attendanceScannerStatus').textContent='Camera access requires a secure HTTPS connection and browser permission.';
-}
 </script>
 {% endblock %}
