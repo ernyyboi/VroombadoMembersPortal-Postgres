@@ -87,12 +87,28 @@
 
 {% if session.access_role in ['Admin','Super Admin'] %}
 <section class="panel event-qr-panel">
-  <div class="qr-scanner-box">
+  <div class="qr-scanner-box attendance-event-qr">
     <h2>Scan QR for Attendance</h2>
     <p>Members can scan this event's QR code using Attendance Scanner to record their attendance.</p>
-    <img src="{{ url_for('event_attendance_qr', event_id=event[0]) }}" alt="Attendance QR code for {{ event[1] }}" width="240" height="240">
+    <button class="attendance-qr-zoom" type="button" onclick="document.getElementById('attendanceQrDialog').showModal()" aria-label="Enlarge attendance QR code for {{ event[1] }}">
+      <img src="{{ url_for('event_attendance_qr', event_id=event[0]) }}" alt="Attendance QR code for {{ event[1] }}" width="240" height="240">
+    </button>
+    <p>Click the QR code to enlarge it.</p>
   </div>
 </section>
+<dialog id="attendanceQrDialog" class="attendance-qr-dialog" aria-labelledby="attendanceQrDialogTitle">
+  <h2 id="attendanceQrDialogTitle">{{ event[1] }} Attendance QR</h2>
+  <img src="{{ url_for('event_attendance_qr', event_id=event[0]) }}" alt="Enlarged attendance QR code for {{ event[1] }}" width="560" height="560">
+  <form method="dialog"><button type="submit" class="btn secondary">Close</button></form>
+</dialog>
+<style>
+  .attendance-event-qr { text-align: center; }
+  .attendance-qr-zoom { display: block; margin: 0 auto; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+  .attendance-qr-zoom img { display: block; max-width: 100%; height: auto; }
+  .attendance-qr-dialog { width: min(90vw, 600px); max-width: 90vw; max-height: 90vh; padding: 1.5rem; border: 0; border-radius: 12px; text-align: center; }
+  .attendance-qr-dialog::backdrop { background: rgba(0, 0, 0, .7); }
+  .attendance-qr-dialog img { display: block; width: min(100%, 560px); height: auto; max-height: 65vh; object-fit: contain; margin: 1rem auto; image-rendering: pixelated; }
+</style>
 {% endif %}
 
 <dialog id="memberSearchDialog" class="member-dialog">
