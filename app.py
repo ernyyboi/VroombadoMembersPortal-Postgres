@@ -2233,7 +2233,10 @@ def chat_online():
     for account in read_accounts():
         member_id = str(account[0] or "").strip()
         key = member_id.casefold()
-        if not key or key in seen or str(account[4] or "Yes").strip().casefold() != "yes":
+        access_role = str(account[3] or "Member").strip().casefold() if len(account) > 3 else "member"
+        if (not key or key in seen
+                or access_role == "super admin"
+                or str(account[4] or "Yes").strip().casefold() != "yes"):
             continue
         seen.add(key)
         try:
