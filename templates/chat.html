@@ -3,6 +3,13 @@
 {% block content %}
 <div class="page-header"><div><p class="eyebrow">MEMBER COMMUNICATION</p><h1>Community Chat</h1></div></div>
 <div class="alert chat-guidelines"><strong>IMPORTANT:</strong> This chat room is for all members. Please be respectful. Any inappropriate behavior will not be tolerated.</div>
+<section class="panel chat-online-panel" aria-labelledby="onlineMembersTitle">
+  <div class="chat-online-heading">
+    <h2 id="onlineMembersTitle">Online Members <span id="onlineMemberCount" class="count-badge">0</span></h2>
+    <span class="chat-online-caption"><span class="chat-online-dot" aria-hidden="true"></span> Recently active in the portal</span>
+  </div>
+  <ul id="onlineMembers" class="chat-online-list" aria-live="polite"><li class="chat-online-empty">Loading online members…</li></ul>
+</section>
 <section class="panel chat-panel">
   <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
   <form id="chatForm" class="chat-form" method="post" action="{{ url_for('chat_room') }}">
@@ -10,8 +17,50 @@
     <button class="btn primary" type="submit">Send</button>
   </form>
 </section>
+<style>
+.chat-online-panel{margin-bottom:1rem}
+.chat-online-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.chat-online-heading h2{margin:0}
+.chat-online-caption{font-size:.85rem;opacity:.8}
+.chat-online-list{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:1rem 0 0}
+.chat-online-list li:not(.chat-online-empty){display:flex;align-items:center;gap:.45rem;padding:.4rem .7rem;border:1px solid var(--line);border-radius:999px}
+.chat-online-dot{display:inline-block;width:.55rem;height:.55rem;flex:none;border-radius:50%;background:#20a464}
+.chat-online-empty{opacity:.8}
+</style>
 <script>
 const currentMemberId={{ session.member_id|tojson }};
+async function loadOnlineMembers(){
+  const list=document.getElementById('onlineMembers');
+  try{
+    const response=await fetch('{{ url_for("chat_online") }}',{cache:'no-store'});
+    if(!response.ok||response.redirected)throw new Error('Online members unavailable');
+    const members=await response.json();
+    const fragment=document.createDocumentFragment();
+    members.forEach(member=>{
+      const item=document.createElement('li');
+      const dot=document.createElement('span');
+      dot.className='chat-online-dot';
+      dot.setAttribute('aria-hidden','true');
+      item.append(dot,document.createTextNode(member.name));
+      fragment.appendChild(item);
+    });
+    if(!members.length){
+      const item=document.createElement('li');
+      item.className='chat-online-empty';
+      item.textContent='No members are currently online.';
+      fragment.appendChild(item);
+    }
+    list.replaceChildren(fragment);
+    document.getElementById('onlineMemberCount').textContent=String(members.length);
+  }catch(error){
+    const item=document.createElement('li');
+    item.className='chat-online-empty';
+    item.textContent='Online members are temporarily unavailable.';
+    list.replaceChildren(item);
+    document.getElementById('onlineMemberCount').textContent='–';
+    console.error(error);
+  }
+}
 async function loadChat(){
   try{
     const response=await fetch('{{ url_for("chat_messages") }}',{cache:'no-store'});
@@ -27,6 +76,8 @@ async function loadChat(){
 }
 function escapeHtml(value){const div=document.createElement('div');div.textContent=value||'';return div.innerHTML}
 loadChat();
+loadOnlineMembers();
 setInterval(loadChat,3000);
+setInterval(loadOnlineMembers,15000);
 </script>
 {% endblock %}
