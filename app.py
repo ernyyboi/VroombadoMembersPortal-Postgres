@@ -792,12 +792,18 @@ def dashboard():
     announcements = list(reversed(current_announcements[-20:]))
 
     upcoming_events = []
+    event_cutoff = today - timedelta(days=3)
     for row in events:
         event_date = parse_expiration(row[2])
-        if event_date and event_date >= today and str(row[11] or "Scheduled") != "Cancelled":
+        if event_date and event_date >= event_cutoff and str(row[11] or "Scheduled") != "Cancelled":
             upcoming_events.append(row)
-    upcoming_events = sorted(upcoming_events, key=lambda row: (parse_expiration(row[2]) or date.max,
-                                                                  str(row[3] or "")))[:10]
+
+    def event_schedule_sort_key(row):
+        event_date = parse_expiration(row[2])
+        date_order = -event_date.toordinal() if event_date < today else event_date.toordinal()
+        return event_date < today, date_order, str(row[3] or "")
+
+    upcoming_events = sorted(upcoming_events, key=event_schedule_sort_key)[:10]
 
     own_expirations = []
     if session.get("access_role") == "Member":

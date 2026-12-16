@@ -109,6 +109,39 @@ class LoginBootstrapTests(unittest.TestCase):
         self.assertIn("Recent notice", html)
         self.assertNotIn("Old notice", html)
 
+    def test_dashboard_hides_events_more_than_three_days_past(self):
+        today = datetime.now().date()
+        event_sheet = _sheets["BigBikeEvents.xlsx"]
+        self.addCleanup(_sheets.__setitem__, "BigBikeEvents.xlsx", event_sheet)
+        _replace_sheet("BigBikeEvents.xlsx", "Events", [
+            [
+                "Event ID", "Event Name", "Event Date", "Start Time", "Meeting Point",
+                "Destination", "Route", "Marshal", "Capacity", "Weather", "Description",
+                "Status", "Event Type", "Event Progress",
+            ],
+            ["EV-RECENT", "Recent past event", (today - timedelta(days=3)).isoformat(),
+             "", "", "", "", "", "", "", "", "Completed", "", ""],
+            ["EV-OLD", "Expired past event", (today - timedelta(days=4)).isoformat(),
+             "", "", "", "", "", "", "", "", "Completed", "", ""],
+            ["EV-FUTURE", "Upcoming future event", (today + timedelta(days=2)).isoformat(),
+             "", "", "", "", "", "", "", "", "Scheduled", "", ""],
+            ["EV-CANCELLED", "Cancelled event", today.isoformat(),
+             "", "", "", "", "", "", "", "", "Cancelled", "", ""],
+        ])
+        client = app.app.test_client()
+        with client.session_transaction() as session:
+            session["access_role"] = "Admin"
+            session["member_id"] = "MEM-1"
+
+        response = client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("Recent past event", html)
+        self.assertIn("Upcoming future event", html)
+        self.assertNotIn("Expired past event", html)
+        self.assertNotIn("Cancelled event", html)
+
     def test_president_and_founder_roles_receive_admin_access(self):
         self.assertEqual(app.member_role_to_access_role("President"), "Admin")
         self.assertEqual(app.member_role_to_access_role("Founder"), "Admin")
