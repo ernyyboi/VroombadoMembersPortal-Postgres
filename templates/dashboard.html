@@ -52,7 +52,6 @@
 </section>
 {% endif %}
 
-{% if session.access_role in ['Admin', 'Super Admin'] %}
 <section class="panel dashboard-widget dashboard-widget-wide hierarchy-panel" data-dashboard-panel="hierarchy" style="order:{{ dashboard_layout.order.index('hierarchy') }}"{% if 'hierarchy' in dashboard_layout.hidden %} hidden{% endif %} aria-labelledby="role-hierarchy-title">
   <h2 id="role-hierarchy-title">Leadership Hierarchy</h2>
   <ol class="role-hierarchy">
@@ -70,7 +69,6 @@
     {% endfor %}
   </ol>
 </section>
-{% endif %}
 
 {% if session.access_role == 'Member' and own_expirations %}
 <section class="panel dashboard-widget dashboard-widget-wide expiration-warnings" data-dashboard-panel="expiration-warnings" style="order:{{ dashboard_layout.order.index('expiration-warnings') }}"{% if 'expiration-warnings' in dashboard_layout.hidden %} hidden{% endif %}><h2>OR and License Warnings</h2>{% for warning in own_expirations %}<div class="expiration-warning {{ warning.state|lower|replace(' ', '-') }}"><strong>{{ warning.label }}</strong>{% if warning.date %}<span>{{ warning.date }} · {{ 'Expired' if warning.days < 0 else warning.days|string + ' days left' }}</span>{% else %}<span>No expiration date set</span>{% endif %}</div>{% endfor %}</section>
