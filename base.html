@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}BigBike Group{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=20261215-dashboard-hierarchy">
+  <script>try{if(localStorage.getItem('bigbike-theme')==='dark')document.documentElement.dataset.theme='dark'}catch(error){}</script>
+</head>
+<body style="--navy:{{ system_theme.navy }};--blue:{{ system_theme.blue }};--orange:{{ system_theme.orange }};--bg:{{ system_theme.bg }};--line:{{ system_theme.line }};--nav-hover:{{ system_theme.nav_hover }};--blue-soft:{{ system_theme.blue_soft }}">
+  <button type="button" class="mobile-menu-toggle" id="mobileMenuToggle" aria-controls="portalSidebar" aria-expanded="false" aria-label="Open navigation menu"><span class="mobile-menu-icon" aria-hidden="true">☰</span></button>
+  <button type="button" class="sidebar-backdrop" id="sidebarBackdrop" aria-label="Close navigation menu" hidden></button>
+  <aside class="sidebar" id="portalSidebar">
+    <div class="brand">{% if system_branding.sidebar_logo %}<img class="brand-logo" src="{{ system_branding.sidebar_logo }}" alt="{{ system_branding.system_name }}">{% else %}<span class="brand-mark">{{ system_branding.system_name[:2]|upper }}</span>{% endif %}<div><strong>{{ system_branding.system_name }}</strong><small>MEMBER'S PORTAL</small></div></div>
+    <nav>
+      {% if session.access_role in ['Admin','Super Admin'] %}
+      <a href="{{ url_for('dashboard') }}">Dashboard</a>
+      <a href="{{ url_for('register') }}">Register Member</a>
+      <a href="{{ url_for('members') }}">Members List</a>
+      <a href="{{ url_for('administration') }}">Administration</a>
+      <a href="{{ url_for('reports') }}">Reports</a>
+      {% endif %}
+      {% if session.access_role == 'Member' and session.member_id %}
+      <a href="{{ url_for('dashboard') }}">Dashboard</a>
+      {% endif %}
+      {% if session.access_role %}
+      <a href="{{ url_for('events') }}">Events</a>
+      {% if session.access_role == 'Member' %}<a href="{{ url_for('attendance_scanner') }}">Attendance Scanner</a>{% endif %}
+      <a href="{{ url_for('chat_room') }}">Community Chat<span id="communityChatUnread" class="chat-unread-badge" aria-label="Unread chat messages" hidden></span></a>
+      {% endif %}
+      <a href="{{ url_for('merch') }}">Merchandise{% if session.access_role %}<span id="merchUnread" class="merch-unread-badge" aria-label="New merchandise" hidden></span>{% endif %}</a>
+      <a href="{{ url_for('merch_payment_history') }}">Payment History</a>
+    </nav>
+  </aside>
+  <main class="main">
+    {% if session.access_role %}
+    <div class="user-bar">
+      <button type="button" class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle dark mode" title="Toggle dark mode"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-toggle-label">Dark mode</span></button>
+      <details class="account-menu">
+        <summary aria-label="Account menu">{% if logged_in_user_photo %}<img class="user-avatar user-avatar-photo" src="{{ logged_in_user_photo }}" alt="{{ logged_in_user_name }} profile photo" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="user-avatar" hidden>{{ (logged_in_user_name or session.username or 'U')[:1]|upper }}</span>{% else %}<span class="user-avatar">{{ (logged_in_user_name or session.username or 'U')[:1]|upper }}</span>{% endif %}<span class="user-name">{{ logged_in_user_name or session.username or session.member_id }}</span><span class="account-caret" aria-hidden="true">▾</span></summary>
+        <div class="account-dropdown"><a href="{{ url_for('own_profile') }}">My Profile</a><a href="{{ url_for('logout') }}">Logout</a></div>
+      </details>
+    </div>
+    {% endif %}
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}{% for category, message in messages %}<div class="alert {{ category }}">{{ message }}</div>{% endfor %}{% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <script>
+  function applyTheme(theme){document.documentElement.dataset.theme=theme;try{localStorage.setItem('bigbike-theme',theme)}catch(error){}const label=document.querySelector('.theme-toggle-label'),icon=document.querySelector('.theme-icon');if(label)label.textContent=theme==='dark'?'Light mode':'Dark mode';if(icon)icon.textContent=theme==='dark'?'☀':'☾'}
+  function toggleTheme(){applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')}
+  applyTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
+  const menuToggle=document.getElementById('mobileMenuToggle');
+  const sidebar=document.getElementById('portalSidebar');
+  const sidebarBackdrop=document.getElementById('sidebarBackdrop');
+  function setMobileMenuOpen(open,restoreFocus=true){
+    sidebar.classList.toggle('is-open',open);
+    sidebarBackdrop.hidden=!open;
+    menuToggle.setAttribute('aria-expanded',String(open));
+    menuToggle.setAttribute('aria-label',open?'Close navigation menu':'Open navigation menu');
+    document.body.classList.toggle('mobile-menu-open',open);
+    document.querySelector('.mobile-menu-icon').textContent=open?'×':'☰';
+    if(open)sidebar.querySelector('nav a')?.focus();
+    else if(restoreFocus)menuToggle.focus();
+  }
+  menuToggle.addEventListener('click',()=>setMobileMenuOpen(menuToggle.getAttribute('aria-expanded')!=='true'));
+  sidebarBackdrop.addEventListener('click',()=>setMobileMenuOpen(false));
+  sidebar.querySelectorAll('nav a').forEach(link=>link.addEventListener('click',()=>setMobileMenuOpen(false,false)));
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&menuToggle.getAttribute('aria-expanded')==='true')setMobileMenuOpen(false);
+  });
+  window.matchMedia('(min-width: 761px)').addEventListener('change',event=>{
+    if(event.matches)setMobileMenuOpen(false,false);
+  });
+  document.body.classList.add('has-mobile-menu');
+  const chatBadge=document.getElementById('communityChatUnread');
+  async function updateChatUnread(){
+    if(!chatBadge)return;
+    try{
+      const response=await fetch('{{ url_for("chat_unread") }}',{cache:'no-store'});
+      if(!response.ok)throw new Error(`Unread chat request failed: ${response.status}`);
+      const data=await response.json();
+      const count=Number(data.count)||0;
+      chatBadge.hidden=count===0;
+      chatBadge.textContent=count>99?'99+':String(count);
+      chatBadge.setAttribute('aria-label',`${count} unread chat messages`);
+    }catch(error){console.error(error)}
+  }
+  updateChatUnread();
+  if(chatBadge)setInterval(updateChatUnread,10000);
+  const merchBadge=document.getElementById('merchUnread');
+  async function updateMerchUnread(){
+    if(!merchBadge)return;
+    try{
+      const response=await fetch('{{ url_for("merch_unread") }}',{cache:'no-store'});
+      if(!response.ok)throw new Error(`Unread merchandise request failed: ${response.status}`);
+      const data=await response.json();
+      const count=Number(data.count)||0;
+      merchBadge.hidden=count===0;
+      merchBadge.textContent=count>99?'99+':String(count);
+      merchBadge.setAttribute('aria-label',`${count} new merchandise items`);
+    }catch(error){console.error(error)}
+  }
+  updateMerchUnread();
+  if(merchBadge)setInterval(updateMerchUnread,10000);
+  </script>
+</body>
+</html>
