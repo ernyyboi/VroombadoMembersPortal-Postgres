@@ -1,22 +1,59 @@
 {% extends 'base.html' %}
 {% block title %}Dashboard - BigBike Group{% endblock %}
 {% block content %}
-<div class="page-header"><div><p class="eyebrow">CLUB OVERVIEW</p><h1>Dashboard</h1></div></div>
+<div class="page-header">
+  <div><p class="eyebrow">CLUB OVERVIEW</p><h1>Dashboard</h1></div>
+  {% if session.access_role in ['Admin', 'Super Admin'] %}
+  <details class="dashboard-customizer">
+    <summary class="btn secondary">Customize Dashboard</summary>
+    <div class="dashboard-customizer-panel">
+      <p>Changes apply to everyone. Drag panels to arrange them; tick Hide to remove a panel.</p>
+      <ol id="dashboardPanelOrder" class="dashboard-panel-order">
+        {% set panel_names = {
+          'stats': 'Member and event totals',
+          'recent-members': 'Recent Members',
+          'hierarchy': 'Leadership Hierarchy',
+          'expiration-warnings': 'OR and License Warnings',
+          'schedule': 'Upcoming Schedule',
+          'announcements': 'Announcements',
+          'birthdays': 'Birthdays'
+        } %}
+        {% for panel_id in dashboard_layout.order %}
+        <li draggable="true" data-layout-item="{{ panel_id }}" data-default-order="{{ loop.index0 }}">
+          <span class="dashboard-drag-handle" aria-hidden="true">⠿</span>
+          <span>{{ panel_names[panel_id] }}</span>
+          <label><input type="checkbox" data-hide-panel="{{ panel_id }}" {% if panel_id in dashboard_layout.hidden %}checked{% endif %}> Hide</label>
+        </li>
+        {% endfor %}
+      </ol>
+      <div class="actions">
+        <button id="saveDashboardLayout" type="button" class="btn primary">Save layout</button>
+        <button id="resetDashboardLayout" type="button" class="btn secondary">Reset layout</button>
+      </div>
+      <p id="dashboardLayoutStatus" class="qr-status" role="status" aria-live="polite"></p>
+    </div>
+  </details>
+  {% endif %}
+</div>
+
+<div id="dashboardPanels" class="dashboard-panels">
 {% if session.access_role != 'Member' %}
-<section class="cards">
-  <article><span>Total Members</span><strong>{{ member_count }}</strong></article>
-  <article><span>Active Members</span><strong>{{ active_count }}</strong></article>
-  <article><span>Total Events</span><strong>{{ event_count }}</strong></article>
-  <article><span>Scheduled Events</span><strong>{{ upcoming_count }}</strong></article>
+<section class="dashboard-widget dashboard-widget-wide" data-dashboard-panel="stats" style="order:{{ dashboard_layout.order.index('stats') }}"{% if 'stats' in dashboard_layout.hidden %} hidden{% endif %}>
+  <div class="cards">
+    <article><span>Total Members</span><strong>{{ member_count }}</strong></article>
+    <article><span>Active Members</span><strong>{{ active_count }}</strong></article>
+    <article><span>Total Events</span><strong>{{ event_count }}</strong></article>
+    <article><span>Scheduled Events</span><strong>{{ upcoming_count }}</strong></article>
+  </div>
 </section>
 
-<section class="panel recent-members-panel">
+<section class="panel dashboard-widget dashboard-widget-wide recent-members-panel" data-dashboard-panel="recent-members" style="order:{{ dashboard_layout.order.index('recent-members') }}"{% if 'recent-members' in dashboard_layout.hidden %} hidden{% endif %}>
   <h2>Recent Members</h2>{% if recent_members %}<div class="table-wrap"><table><thead><tr><th>Member ID</th><th>Name</th><th>Status</th></tr></thead><tbody>{% for row in recent_members %}<tr><td>{{ row[0] }}</td><td>{{ row[1] }}</td><td><span class="badge">{{ row[9] }}</span></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No members registered yet.</p>{% endif %}
 </section>
 {% endif %}
 
 {% if session.access_role in ['Admin', 'Super Admin'] %}
-<section class="panel hierarchy-panel" aria-labelledby="role-hierarchy-title">
+<section class="panel dashboard-widget dashboard-widget-wide hierarchy-panel" data-dashboard-panel="hierarchy" style="order:{{ dashboard_layout.order.index('hierarchy') }}"{% if 'hierarchy' in dashboard_layout.hidden %} hidden{% endif %} aria-labelledby="role-hierarchy-title">
   <h2 id="role-hierarchy-title">Leadership Hierarchy</h2>
   <ol class="role-hierarchy">
     {% for level in role_hierarchy %}
@@ -36,12 +73,12 @@
 {% endif %}
 
 {% if session.access_role == 'Member' and own_expirations %}
-<section class="panel expiration-warnings"><h2>OR and License Warnings</h2>{% for warning in own_expirations %}<div class="expiration-warning {{ warning.state|lower|replace(' ', '-') }}"><strong>{{ warning.label }}</strong>{% if warning.date %}<span>{{ warning.date }} · {{ 'Expired' if warning.days < 0 else warning.days|string + ' days left' }}</span>{% else %}<span>No expiration date set</span>{% endif %}</div>{% endfor %}</section>
+<section class="panel dashboard-widget dashboard-widget-wide expiration-warnings" data-dashboard-panel="expiration-warnings" style="order:{{ dashboard_layout.order.index('expiration-warnings') }}"{% if 'expiration-warnings' in dashboard_layout.hidden %} hidden{% endif %}><h2>OR and License Warnings</h2>{% for warning in own_expirations %}<div class="expiration-warning {{ warning.state|lower|replace(' ', '-') }}"><strong>{{ warning.label }}</strong>{% if warning.date %}<span>{{ warning.date }} · {{ 'Expired' if warning.days < 0 else warning.days|string + ' days left' }}</span>{% else %}<span>No expiration date set</span>{% endif %}</div>{% endfor %}</section>
 {% endif %}
 
-<section class="grid-two schedule-announcements-grid">
-<article class="panel"><h2>Upcoming Schedule</h2>{% if upcoming_events %}<div class="schedule-list">{% for row in upcoming_events %}<div><div class="date"><strong>{{ row[2][-2:] }}</strong><span>{{ row[2][5:7] }}</span></div><div><b>{{ row[1] }}</b><small>{{ row[2] }} · {{ row[3] or 'Time TBD' }}</small></div></div>{% endfor %}</div>{% else %}<p class="empty">No upcoming events.</p>{% endif %}</article>
-<article class="panel announcement-panel dashboard-announcement-panel">
+<section class="panel dashboard-widget" data-dashboard-panel="schedule" style="order:{{ dashboard_layout.order.index('schedule') }}"{% if 'schedule' in dashboard_layout.hidden %} hidden{% endif %}><h2>Upcoming Schedule</h2>{% if upcoming_events %}<div class="schedule-list">{% for row in upcoming_events %}<div><div class="date"><strong>{{ row[2][-2:] }}</strong><span>{{ row[2][5:7] }}</span></div><div><b>{{ row[1] }}</b><small>{{ row[2] }} · {{ row[3] or 'Time TBD' }}</small></div></div>{% endfor %}</div>{% else %}<p class="empty">No upcoming events.</p>{% endif %}</section>
+
+<section class="panel dashboard-widget announcement-panel dashboard-announcement-panel" data-dashboard-panel="announcements" style="order:{{ dashboard_layout.order.index('announcements') }}"{% if 'announcements' in dashboard_layout.hidden %} hidden{% endif %}>
   <h2>Announcements</h2>
   {% if can_post_announcements %}
   <form method="post" action="{{ url_for('dashboard') }}" class="form-grid announcement-form">
@@ -51,13 +88,79 @@
   </form>
   {% endif %}
   <div class="announcement-list">{% for row in announcements %}<article><div><h3>{{ row[2] }}</h3><small>Posted {{ row[4] }}{% if row[1] %} by {{ row[1] }}{% endif %}</small></div><p>{{ row[3] }}</p></article>{% else %}<p class="empty">No announcements yet.</p>{% endfor %}</div>
-</article>
 </section>
 
-<section class="panel birthday-panel">
+<section class="panel dashboard-widget dashboard-widget-wide birthday-panel" data-dashboard-panel="birthdays" style="order:{{ dashboard_layout.order.index('birthdays') }}"{% if 'birthdays' in dashboard_layout.hidden %} hidden{% endif %}>
   <h2>Birthdays in {{ current_month_name }}</h2>
   {% if birthdays_by_month %}
   <div class="birthday-grid"><article><h3>{{ current_month_name }}</h3><ul>{% for person in birthdays_by_month %}<li><strong>{{ person.day }} — {{ person.name }}</strong><small>{{ person.id }}</small></li>{% endfor %}</ul></article></div>
   {% else %}<p class="empty">No birthdays in {{ current_month_name }}.</p>{% endif %}
 </section>
+</div>
+
+{% if session.access_role in ['Admin', 'Super Admin'] %}
+<script>
+const dashboardLayoutUrl={{ url_for('save_dashboard_layout')|tojson }};
+const dashboardDefaultOrder=['stats','recent-members','hierarchy','expiration-warnings','schedule','announcements','birthdays'];
+const dashboardOrderList=document.getElementById('dashboardPanelOrder');
+const dashboardPanelContainer=document.getElementById('dashboardPanels');
+const dashboardLayoutStatus=document.getElementById('dashboardLayoutStatus');
+let draggedDashboardItem=null;
+
+dashboardOrderList.addEventListener('dragstart',event=>{
+  const item=event.target.closest('[data-layout-item]');
+  if(!item)return;
+  draggedDashboardItem=item;
+  event.dataTransfer.effectAllowed='move';
+  event.dataTransfer.setData('text/plain',item.dataset.layoutItem);
+});
+dashboardOrderList.addEventListener('dragend',()=>{draggedDashboardItem=null});
+dashboardOrderList.addEventListener('dragover',event=>{
+  event.preventDefault();
+  const target=event.target.closest('[data-layout-item]');
+  if(!draggedDashboardItem||!target||draggedDashboardItem===target)return;
+  const before=event.clientY<target.getBoundingClientRect().top+target.offsetHeight/2;
+  dashboardOrderList.insertBefore(draggedDashboardItem,before?target:target.nextSibling);
+});
+
+async function saveDashboardLayout(){
+  const layout={
+    order:Array.from(dashboardOrderList.children,item=>item.dataset.layoutItem),
+    hidden:Array.from(dashboardOrderList.querySelectorAll('[data-hide-panel]:checked'),checkbox=>checkbox.dataset.hidePanel)
+  };
+  dashboardLayoutStatus.textContent='Saving shared dashboard layout…';
+  try{
+    const response=await fetch(dashboardLayoutUrl,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(layout)
+    });
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||`Save failed (${response.status})`);
+    const panels=new Map(Array.from(dashboardPanelContainer.children,panel=>[panel.dataset.dashboardPanel,panel]));
+    for(const panelId of result.layout.order){
+      const panel=panels.get(panelId);
+      if(panel){
+        panel.hidden=result.layout.hidden.includes(panelId);
+        dashboardPanelContainer.appendChild(panel);
+      }
+    }
+    dashboardLayoutStatus.textContent='Dashboard layout saved for everyone.';
+  }catch(error){
+    dashboardLayoutStatus.textContent=`Could not save dashboard layout: ${error.message}`;
+  }
+}
+
+document.getElementById('saveDashboardLayout').addEventListener('click',saveDashboardLayout);
+document.getElementById('resetDashboardLayout').addEventListener('click',()=>{
+  const items=Array.from(dashboardOrderList.children);
+  items.sort((a,b)=>dashboardDefaultOrder.indexOf(a.dataset.layoutItem)-dashboardDefaultOrder.indexOf(b.dataset.layoutItem));
+  for(const item of items){
+    item.querySelector('[data-hide-panel]').checked=false;
+    dashboardOrderList.appendChild(item);
+  }
+  saveDashboardLayout();
+});
+</script>
+{% endif %}
 {% endblock %}
