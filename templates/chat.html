@@ -3,29 +3,34 @@
 {% block content %}
 <div class="page-header"><div><p class="eyebrow">MEMBER COMMUNICATION</p><h1>Community Chat</h1></div></div>
 <div class="alert chat-guidelines"><strong>IMPORTANT:</strong> This chat room is for all members. Please be respectful. Any inappropriate behavior will not be tolerated.</div>
-<section class="panel chat-online-panel" aria-labelledby="onlineMembersTitle">
-  <div class="chat-online-heading">
-    <h2 id="onlineMembersTitle">Online Members <span id="onlineMemberCount" class="count-badge">0</span></h2>
-    <span class="chat-online-caption"><span class="chat-online-dot" aria-hidden="true"></span> Recently active in the portal</span>
-  </div>
-  <ul id="onlineMembers" class="chat-online-list" aria-live="polite"><li class="chat-online-empty">Loading online members…</li></ul>
-</section>
-<section class="panel chat-panel">
-  <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
-  <form id="chatForm" class="chat-form" method="post" action="{{ url_for('chat_room') }}">
-    <input id="chatInput" name="message" maxlength="500" autocomplete="off" placeholder="Type a message..." required>
-    <button class="btn primary" type="submit">Send</button>
-  </form>
-</section>
+<div class="chat-layout">
+  <section class="panel chat-panel">
+    <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+    <form id="chatForm" class="chat-form" method="post" action="{{ url_for('chat_room') }}">
+      <input id="chatInput" name="message" maxlength="500" autocomplete="off" placeholder="Type a message..." required>
+      <button class="btn primary" type="submit">Send</button>
+    </form>
+  </section>
+  <aside class="panel chat-online-panel" aria-labelledby="onlineMembersTitle">
+    <div class="chat-online-heading">
+      <h2 id="onlineMembersTitle">Online Members <span id="onlineMemberCount" class="count-badge">0</span></h2>
+      <span class="chat-online-caption"><span class="chat-online-dot" aria-hidden="true"></span> Recently active in the portal</span>
+    </div>
+    <ul id="onlineMembers" class="chat-online-list" aria-live="polite"><li class="chat-online-empty">Loading online members…</li></ul>
+  </aside>
+</div>
 <style>
-.chat-online-panel{margin-bottom:1rem}
+.chat-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,280px);align-items:start;gap:1rem}
+.chat-panel{min-width:0}
+.chat-online-panel{min-width:0}
 .chat-online-heading{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
 .chat-online-heading h2{margin:0}
 .chat-online-caption{font-size:.85rem;opacity:.8}
-.chat-online-list{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:1rem 0 0}
+.chat-online-list{display:flex;flex-direction:column;gap:.5rem;list-style:none;padding:0;margin:1rem 0 0;max-height:60vh;overflow-y:auto}
 .chat-online-list li:not(.chat-online-empty){display:flex;align-items:center;gap:.45rem;padding:.4rem .7rem;border:1px solid var(--line);border-radius:999px}
 .chat-online-dot{display:inline-block;width:.55rem;height:.55rem;flex:none;border-radius:50%;background:#20a464}
 .chat-online-empty{opacity:.8}
+@media(max-width:760px){.chat-layout{grid-template-columns:1fr}.chat-online-panel{grid-row:1}.chat-online-list{max-height:220px}}
 </style>
 <script>
 const currentMemberId={{ session.member_id|tojson }};
