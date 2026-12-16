@@ -1438,6 +1438,27 @@ def read_member_attendance(member_id):
     return rows
 
 
+def account_session_setting_key(member_id):
+    normalized_id = str(member_id or "").strip().casefold()
+    digest = hashlib.sha256(normalized_id.encode("utf-8")).hexdigest()
+    return "active_login_session_" + digest
+
+
+def issue_account_session(member_id):
+    token = secrets.token_urlsafe(32)
+    set_setting(account_session_setting_key(member_id), token)
+    session["login_session_token"] = token
+
+
+def revoke_account_session(member_id, token=None):
+    if not member_id:
+        return
+    setting_key = account_session_setting_key(member_id)
+    active_token = get_setting(setting_key)
+    if token is None or (active_token and secrets.compare_digest(str(active_token), str(token))):
+        set_setting(setting_key, "")
+
+
 @app.before_request
 def restrict_access():
     if request.endpoint in ("login", "logout", "forgot_password", "static", "serve_uploaded_media") or (request.endpoint or "").startswith("api."):
@@ -1448,6 +1469,16 @@ def restrict_access():
 
     role = session.get("access_role")
     endpoint = request.endpoint or ""
+    member_id = str(session.get("member_id") or "")
+    presented_token = str(session.get("login_session_token") or "")
+    active_token = get_setting(account_session_setting_key(member_id)) if member_id else None
+    if (not presented_token or not active_token
+            or not secrets.compare_digest(presented_token, str(active_token))):
+        session.clear()
+        if request.is_json or request.path.startswith("/chat/"):
+            return jsonify({"error": "Your session ended because this account signed in on another device."}), 401
+        flash("You were signed out because this account signed in on another device.", "warning")
+        return redirect(url_for("login"))
 
     if session.get("must_change_password"):
         allowed_for_password_change = {"member_detail", "own_profile", "change_profile_password", "logout", "static", "serve_uploaded_media", "login", "chat_unread", "merch_unread"}
@@ -1478,6 +1509,7 @@ def login():
             session["member_id"] = str(account[0] or "")
             session["username"] = str(account[1] or "")
             session["access_role"] = str(account[3] or "Member")
+            issue_account_session(session["member_id"])
 
             session["must_change_password"] = str(account[5] or "No") == "Yes"
 
@@ -1587,6 +1619,7 @@ def forgot_password():
             flash("Unable to send the reset email. Please try again later or contact an administrator.", "danger")
             return redirect(url_for("login"))
 
+        revoke_account_session(member_id)
         flash(generic_message, "success")
         return redirect(url_for("login"))
 
@@ -1595,6 +1628,7 @@ def forgot_password():
 
 @app.route("/logout")
 def logout():
+    revoke_account_session(session.get("member_id"), session.get("login_session_token"))
     session.clear()
     return redirect(url_for("login"))
 
@@ -2356,6 +2390,7 @@ def reset_member_password(member_id):
 
     wb.save(ACCOUNT_DB)
     wb.close()
+    revoke_account_session(member_id)
     flash("Password reset successfully. Temporary password: " + temporary_password, "success")
     return redirect(url_for("members"))
 
@@ -2588,6 +2623,7 @@ def change_profile_password():
             ws.cell(row_number, 3).value = generate_password_hash(new_password)
             ws.cell(row_number, 6).value = "No"
             session["must_change_password"] = False
+            issue_account_session(member_id)
             wb.save(ACCOUNT_DB)
             wb.close()
             flash("Password changed successfully.", "success")
