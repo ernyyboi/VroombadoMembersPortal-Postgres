@@ -24,6 +24,7 @@
 .creator-placeholder{display:grid;place-items:center;font-size:26px;font-weight:800}
 .creator-avatar[hidden]{display:none}
 .creator-platform{font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--orange)}
+.creator-username{margin:-10px 0 0;color:var(--muted,#667080);font-size:14px;overflow-wrap:anywhere}
 .creator-link{display:block;color:var(--blue);font-weight:700;text-decoration:none;overflow-wrap:anywhere}
 .creator-link:hover{text-decoration:underline}
 .creator-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:14px;border-top:1px solid var(--line)}
