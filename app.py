@@ -8,6 +8,7 @@ from postgres_xlsx import ensure_sheet, get_setting, initialize_database, load_w
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from werkzeug.utils import secure_filename
+from better_profanity import profanity
 import uuid
 import os
 import base64
@@ -30,6 +31,14 @@ try:
 except ImportError:
     cloudinary = None
     cloudinary_uploader = None
+
+profanity.add_censor_words([
+    "gago", "gaga", "g*go", "tanga", "tangina", "tang ina", "taena", "tae na",
+    "putangina", "putang ina", "putang ina mo", "putanginamo", "p*tang ina",
+    "puta", "putang", "pucha", "puchang", "punyeta", "pakyu", "pak you",
+    "kupal", "ulol", "bobo", "buwisit", "bwisit", "leche", "lintik", "hinayupak",
+    "siraulo", "anak ng puta", "anak ng putangina", "walang hiya",
+])
 
 BASE_DIR = os.environ.get('BIGBIKE_APP_DIR', str(Path(__file__).resolve().parent))
 MEMBER_DB = str(Path(BASE_DIR) / "BigBikeMembers.xlsx")
@@ -2636,8 +2645,9 @@ def chat_room():
     mark_member_online(str(session.get("member_id") or ""))
     if request.method == "POST":
         message = request.form.get("message", "").strip()
-        if not message:
+        if not message or len(message) > 500:
             return redirect(url_for("chat_room"))
+        message = profanity.censor(message, censor_char="*")
 
         member_id = str(session.get("member_id") or "")
         member_name = member_id
