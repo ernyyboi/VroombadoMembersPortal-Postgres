@@ -1,4 +1,11 @@
 .recent-members-panel{margin-bottom:20px}.dashboard-announcement-panel{margin-top:0}
+.dashboard-facebook{display:flex;align-items:center;gap:16px;margin-bottom:20px}
+.dashboard-facebook-icon{display:grid;place-items:center;flex:0 0 52px;width:52px;height:52px;border-radius:14px;background:#1877f2;color:#fff;font:bold 36px Arial,sans-serif}
+.dashboard-facebook-copy{flex:1;min-width:0}
+.dashboard-facebook-copy h2{margin:4px 0;font-size:19px}
+.dashboard-facebook-copy p:not(.eyebrow){margin:0;color:var(--muted,#718096);font-size:14px}
+.dashboard-facebook .btn{gap:7px;white-space:nowrap}
+@media(max-width:600px){.dashboard-facebook{flex-wrap:wrap}.dashboard-facebook-copy{flex:1 1 calc(100% - 68px)}.dashboard-facebook .btn{width:100%}}
 /* Content creator directory */
 .creator-header p:not(.eyebrow),.creator-form>p:not(.eyebrow),.creator-empty p{color:var(--muted,#718096);margin-bottom:0}
 .creator-group{margin-bottom:28px}
