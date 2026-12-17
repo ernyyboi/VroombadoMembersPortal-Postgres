@@ -1091,6 +1091,48 @@ def register():
                            is_super_admin=session.get("access_role") == "Super Admin")
 
 
+CREATOR_PHOTO_PREFIX = "data:image/jpeg;base64,"
+CREATOR_PHOTO_MAX_UPLOAD = 4 * 1024 * 1024
+CREATOR_PHOTO_MAX_ENCODED = 128 * 1024
+
+
+def save_creator_photo(upload):
+    """Normalize an admin-uploaded photo for durable storage in PostgreSQL."""
+    if not upload or not upload.filename:
+        return ""
+    try:
+        content = upload.stream.read(CREATOR_PHOTO_MAX_UPLOAD + 1)
+        if not content or len(content) > CREATOR_PHOTO_MAX_UPLOAD:
+            return ""
+        with Image.open(io.BytesIO(content)) as source:
+            if source.format not in {"JPEG", "PNG", "WEBP"} or source.width * source.height > 16_000_000:
+                return ""
+            source.verify()
+        with Image.open(io.BytesIO(content)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((256, 256))
+            output = io.BytesIO()
+            image.save(output, format="JPEG", quality=80, optimize=True)
+        encoded = base64.b64encode(output.getvalue()).decode("ascii")
+        return CREATOR_PHOTO_PREFIX + encoded if len(encoded) <= CREATOR_PHOTO_MAX_ENCODED else ""
+    except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
+        return ""
+
+
+def creator_photo_is_displayable(photo):
+    if valid_photo_url(photo):
+        return True
+    if not isinstance(photo, str) or not photo.startswith(CREATOR_PHOTO_PREFIX):
+        return False
+    encoded = photo[len(CREATOR_PHOTO_PREFIX):]
+    if not encoded or len(encoded) > CREATOR_PHOTO_MAX_ENCODED:
+        return False
+    try:
+        return base64.b64decode(encoded, validate=True).startswith(b"\xff\xd8\xff")
+    except (ValueError, TypeError):
+        return False
+
+
 @app.route("/content-creators", methods=["GET", "POST"])
 def content_creators():
     is_admin = session.get("access_role") in ("Admin", "Super Admin")
@@ -1105,13 +1147,17 @@ def content_creators():
             flash("Enter a name and a valid HTTPS profile link for the selected platform.", "danger")
             return redirect(url_for("content_creators"))
 
-        photo = fetch_creator_photo(platform, link)
+        upload = request.files.get("photo")
+        photo = save_creator_photo(upload) if upload and upload.filename else fetch_creator_photo(platform, link)
+        if upload and upload.filename and not photo:
+            flash("Use a valid JPEG, PNG, or WebP image up to 4 MB and 16 megapixels.", "danger")
+            return redirect(url_for("content_creators"))
         wb = load_workbook(CREATOR_DB)
         ws = wb["Content Creators"]
         ws.append([uuid.uuid4().hex, name, platform, link, photo])
         wb.save(CREATOR_DB)
         wb.close()
-        flash("Creator link added." if photo else "Creator link added, but the platform did not provide a profile photo.", "success")
+        flash("Creator link added." if photo else "Creator link added, but the platform did not provide a photo. You can upload one below.", "success")
         return redirect(url_for("content_creators"))
 
     if is_admin and not session.get("creator_csrf_token"):
@@ -1119,7 +1165,7 @@ def content_creators():
     wb = load_workbook(CREATOR_DB, read_only=True)
     rows = list(wb["Content Creators"].iter_rows(min_row=2, values_only=True))
     wb.close()
-    creators = [(*row[:4], row[4] if valid_photo_url(str(row[4] or "")) else "")
+    creators = [(*row[:4], row[4] if creator_photo_is_displayable(str(row[4] or "")) else "")
                 for row in rows if len(row) >= 5 and row[0]
                 and validate_creator_url(str(row[2]), str(row[3]))]
     return render_template("content_creators.html", creators=creators, is_admin=is_admin)
@@ -1137,7 +1183,7 @@ def manage_content_creator(creator_id, action):
     if session.get("access_role") not in ("Admin", "Super Admin"):
         abort(403)
     creator_csrf_check()
-    if action not in ("delete", "refresh"):
+    if action not in ("delete", "refresh", "upload-photo"):
         abort(404)
     wb = load_workbook(CREATOR_DB)
     ws = wb["Content Creators"]
@@ -1147,6 +1193,14 @@ def manage_content_creator(creator_id, action):
         if action == "delete":
             ws.delete_rows(row_number)
             message = "Creator link removed."
+        elif action == "upload-photo":
+            photo = save_creator_photo(request.files.get("photo"))
+            if not photo:
+                wb.close()
+                flash("Choose a valid JPEG, PNG, or WebP image up to 4 MB and 16 megapixels.", "danger")
+                return redirect(url_for("content_creators"))
+            ws.cell(row_number, 5).value = photo
+            message = "Creator photo uploaded."
         else:
             platform, link = str(row[2] or ""), str(row[3] or "")
             photo = fetch_creator_photo(platform, link) if validate_creator_url(platform, link) else ""
