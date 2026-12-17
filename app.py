@@ -17,14 +17,13 @@ import qrcode
 import smtplib
 import secrets
 import string
-import colorsys
+import re
 import hashlib
 import time
-from collections import Counter
 from email.message import EmailMessage
 from PIL import Image, ImageOps, UnidentifiedImageError
 from controllers.webservice import api
-from creator_photos import fetch_creator_photo, valid_photo_url, validate_creator_url
+from creator_photos import fetch_creator_photo, fetch_creator_username, username_from_url, valid_photo_url, validate_creator_url
 try:
     import cloudinary
     from cloudinary import uploader as cloudinary_uploader
@@ -77,7 +76,8 @@ MEMBER_HEADERS = [
     "Join Date", "Notes", "OR Expiration", "OR Number", "Renewal Date",
     "License Expiration", "License Renewal Date", "Photo", "Role",
     "Content Creator", "Facebook URL", "Instagram URL", "TikTok URL",
-    "Facebook Photo URL", "Instagram Photo URL", "TikTok Photo URL"
+    "Facebook Photo URL", "Instagram Photo URL", "TikTok Photo URL",
+    "Facebook Username", "Instagram Username", "TikTok Username"
 ]
 EVENT_HEADERS = [
     "Event ID", "Event Name", "Event Date", "Start Time", "Meeting Point",
@@ -96,7 +96,7 @@ CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
 CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ONLINE_PRESENCE_SECONDS = 90
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
-CREATOR_HEADERS = ["Creator ID", "Name", "Platform", "URL", "Photo URL"]
+CREATOR_HEADERS = ["Creator ID", "Name", "Platform", "URL", "Photo URL", "Username"]
 MEMBER_CREATOR_PLATFORMS = {
     "Facebook": (22, 25, "facebook_url"),
     "Instagram": (23, 26, "instagram_url"),
@@ -203,59 +203,33 @@ def save_branding_logo(upload):
         return ""
 
 
+DEFAULT_THEME_COLORS = {"accent": "#b91c1c", "sidebar": "#171717"}
+
+
+def valid_theme_color(color):
+    if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        return False
+    channels = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+    linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+    luminance = sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+    return 1.05 / (luminance + 0.05) >= 4.5
+
+
 def get_branding_theme():
-    """Derive a small, readable UI palette from the configured branding logo."""
-    settings = read_branding_settings()
-    logo_url = settings.get("sidebar_logo") or settings.get("login_logo") or ""
-    logo_name = Path(str(logo_url).split("?", 1)[0]).name
-    logo_path = BRANDING_DIR / logo_name
-    primary = (31, 78, 120)
+    """Use shared, contrast-checked settings; existing logos do not change colors."""
+    stored = get_setting("portal_theme_colors", {})
+    if not isinstance(stored, dict):
+        stored = {}
+    colors = {key: stored.get(key, default) if valid_theme_color(stored.get(key, default)) else default
+              for key, default in DEFAULT_THEME_COLORS.items()}
+    accent, sidebar = colors["accent"], colors["sidebar"]
 
-    try:
-        if logo_path.parent.resolve() != BRANDING_DIR.resolve() or not logo_path.is_file():
-            raise OSError("Branding image not found")
-        with Image.open(logo_path) as source:
-            image = ImageOps.exif_transpose(source).convert("RGBA")
-            image.thumbnail((96, 96))
-            bins = Counter(
-                (red // 16 * 16, green // 16 * 16, blue // 16 * 16)
-                for red, green, blue, alpha in image.getdata()
-                if alpha > 48
-            )
-        candidates = []
-        for color, count in bins.items():
-            red, green, blue = (channel / 255 for channel in color)
-            hue, saturation, value = colorsys.rgb_to_hsv(red, green, blue)
-            if saturation >= 0.22 and 0.2 <= value <= 0.94:
-                candidates.append((count * saturation, hue, saturation, value))
-        if candidates:
-            _, hue, saturation, value = max(candidates)
-            primary = tuple(
-                round(channel * 255)
-                for channel in colorsys.hsv_to_rgb(hue, max(0.42, saturation), min(0.78, value))
-            )
-    except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
-        pass
+    def blend(color, target, amount):
+        return "#" + "".join(f"{round(int(color[i:i + 2], 16) * (1 - amount) + target * amount):02x}" for i in (1, 3, 5))
 
-    red, green, blue = (channel / 255 for channel in primary)
-    hue, saturation, value = colorsys.rgb_to_hsv(red, green, blue)
-    navy = tuple(round(channel * 255) for channel in colorsys.hsv_to_rgb(hue, saturation, min(0.38, value * 0.62)))
-    soft = tuple(round((channel / 255 * 0.09 + 0.91) * 255) for channel in primary)
-    border = tuple(round((channel / 255 * 0.22 + 0.78) * 255) for channel in primary)
-    hover = tuple(round((channel / 255 * 0.82 + 0.18) * 255) for channel in navy)
-
-    def to_hex(color):
-        return "#" + "".join(f"{channel:02x}" for channel in color)
-
-    return {
-        "blue": to_hex(primary),
-        "navy": to_hex(navy),
-        "orange": to_hex(primary),
-        "bg": to_hex(soft),
-        "line": to_hex(border),
-        "nav_hover": to_hex(hover),
-        "blue_soft": to_hex(soft),
-    }
+    return {"blue": accent, "navy": sidebar, "orange": accent,
+            "bg": "#f6f6f6", "line": "#dedede", "nav_hover": blend(sidebar, 255, .16),
+            "blue_soft": blend(accent, 255, .92), "dark_link": blend(accent, 255, .65)}
 
 
 def ensure_workbooks():
@@ -1161,7 +1135,8 @@ def content_creators():
             return redirect(url_for("content_creators"))
         wb = load_workbook(CREATOR_DB)
         ws = wb["Content Creators"]
-        ws.append([uuid.uuid4().hex, name, platform, link, photo])
+        username = fetch_creator_username(platform, link)
+        ws.append([uuid.uuid4().hex, name, platform, link, photo, username])
         wb.save(CREATOR_DB)
         wb.close()
         flash("Creator link added." if photo else "Creator link added, but the platform did not provide a photo. You can upload one below.", "success")
@@ -1172,7 +1147,8 @@ def content_creators():
     wb = load_workbook(CREATOR_DB, read_only=True)
     rows = list(wb["Content Creators"].iter_rows(min_row=2, values_only=True))
     wb.close()
-    creators = [(*row[:4], row[4] if creator_photo_is_displayable(str(row[4] or "")) else "", "")
+    creators = [(*row[:4], row[4] if creator_photo_is_displayable(str(row[4] or "")) else "", "", "",
+                 str(row[5] or "") if len(row) > 5 and row[5] else username_from_url(str(row[2]), str(row[3])))
                 for row in rows if len(row) >= 5 and row[0]
                 and validate_creator_url(str(row[2]), str(row[3]))]
     member_creators = []
@@ -1185,7 +1161,8 @@ def content_creators():
                 photo = str(member[photo_index] or "")
                 photo = photo if valid_photo_url(photo) else ""
                 member_creators.append((str(member[0]), str(member[1] or "Member"), platform,
-                                        link, photo, "member", str(member[19] or "")))
+                                        link, photo, "member", str(member[19] or ""),
+                                        str(member[photo_index + 3] or "") or username_from_url(platform, link)))
     # Keep independently added entries intact, but do not display the same link twice.
     member_links = {(row[2], row[3].rstrip("/").casefold()) for row in member_creators}
     creators = [row for row in creators if (row[2], row[3].rstrip("/").casefold()) not in member_links]
@@ -1216,9 +1193,7 @@ def refresh_member_creator_photo(member_id, platform):
     if not validate_creator_url(platform, link):
         abort(404)
     photo = fetch_creator_photo(platform, link)
-    if not valid_photo_url(photo):
-        flash(f"{platform} did not provide an accessible profile photo. The existing photo was kept.", "danger")
-        return redirect(url_for("content_creators"))
+    username = fetch_creator_username(platform, link)
     wb = load_workbook(MEMBER_DB)
     ws = wb["Members"]
     for row_number in range(2, ws.max_row + 1):
@@ -1227,10 +1202,13 @@ def refresh_member_creator_photo(member_id, platform):
                 wb.close()
                 flash("The creator link changed. Please refresh the photo again.", "danger")
                 return redirect(url_for("content_creators"))
-            ws.cell(row_number, photo_index + 1).value = photo
+            if valid_photo_url(photo):
+                ws.cell(row_number, photo_index + 1).value = photo
+            if username:
+                ws.cell(row_number, photo_index + 4).value = username
             wb.save(MEMBER_DB)
             wb.close()
-            flash(f"{platform} photo refreshed.", "success")
+            flash(f"{platform} account details refreshed." if photo or username else f"{platform} did not provide account details. Existing details were kept.", "success" if photo or username else "danger")
             return redirect(url_for("content_creators"))
     wb.close()
     abort(404)
@@ -1262,12 +1240,16 @@ def manage_content_creator(creator_id, action):
         else:
             platform, link = str(row[2] or ""), str(row[3] or "")
             photo = fetch_creator_photo(platform, link) if validate_creator_url(platform, link) else ""
-            if not photo:
+            username = fetch_creator_username(platform, link)
+            if not photo and not username:
                 wb.close()
-                flash("The platform did not provide a profile photo. The existing photo was kept.", "danger")
+                flash("The platform did not provide account details. Existing details were kept.", "danger")
                 return redirect(url_for("content_creators"))
-            ws.cell(row_number, 5).value = photo
-            message = "Creator photo refreshed."
+            if photo:
+                ws.cell(row_number, 5).value = photo
+            if username:
+                ws.cell(row_number, 6).value = username
+            message = "Creator account details refreshed."
         wb.save(CREATOR_DB)
         wb.close()
         flash(message, "success")
@@ -1602,6 +1584,11 @@ def edit_member(member_id):
                         new_link = creator_updates[link_index - 21]
                         old_link = str(ws.cell(row_number, link_index + 1).value or "").strip()
                         old_photo = str(ws.cell(row_number, photo_index + 1).value or "")
+                        old_username = str(ws.cell(row_number, photo_index + 4).value or "")
+                        if new_link != old_link or (new_link and not old_username):
+                            username = fetch_creator_username(platform, new_link) if new_link else ""
+                            if username or new_link != old_link:
+                                ws.cell(row_number, photo_index + 4).value = username
                         if new_link != old_link or (new_link and not valid_photo_url(old_photo)):
                             photo = fetch_creator_photo(platform, new_link) if new_link else ""
                             if valid_photo_url(photo):
@@ -2297,6 +2284,8 @@ def admin_update_settings():
 @app.route("/administration")
 @role_required("Admin")
 def administration():
+    if not session.get("theme_csrf_token"):
+        session["theme_csrf_token"] = secrets.token_urlsafe(32)
     members_by_id = {
         str(row[0] or "").strip().casefold(): row
         for row in read_members()
@@ -2340,6 +2329,27 @@ def administration():
     admin_users.sort(key=lambda user: (user["name"].lower(), user["member_id"].lower()))
     return render_template("administration.html", admin_users=admin_users,
                            branding=read_branding_settings())
+
+
+@app.route("/admin/theme", methods=["POST"])
+@role_required("Admin")
+def update_portal_theme():
+    expected = session.get("theme_csrf_token", "")
+    supplied = request.form.get("csrf_token", "")
+    if not expected or not secrets.compare_digest(expected.encode("utf-8"), supplied.encode("utf-8")):
+        abort(400)
+    if request.form.get("action") == "reset":
+        colors = DEFAULT_THEME_COLORS.copy()
+    elif request.form.get("action") == "save":
+        colors = {key: request.form.get(key, "").strip().lower() for key in DEFAULT_THEME_COLORS}
+        if not all(valid_theme_color(value) for value in colors.values()):
+            flash("Choose dark colors with sufficient contrast against white text.", "danger")
+            return redirect(url_for("administration") + "#theme-settings")
+    else:
+        abort(400)
+    set_setting("portal_theme_colors", colors)
+    flash("Portal colors updated for everyone.", "success")
+    return redirect(url_for("administration") + "#theme-settings")
 
 
 def collect_report_sections(event_id=""):

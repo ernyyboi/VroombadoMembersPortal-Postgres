@@ -5,8 +5,9 @@ must always handle a missing photo. Never fetch arbitrary user-supplied hosts.
 """
 
 from html.parser import HTMLParser
+import re
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -52,6 +53,82 @@ def valid_photo_url(url):
         return False
     hostname = parts.hostname.lower()
     return any(hostname == domain or hostname.endswith("." + domain) for domain in IMAGE_DOMAINS)
+
+
+_RESERVED_PATHS = {
+    "Facebook": {"share", "sharer", "profile.php", "pages", "people", "groups", "watch", "reel", "reels", "photo", "photos", "posts", "story.php", "login.php", "login", "help"},
+    "Instagram": {"p", "reel", "reels", "stories", "explore", "accounts", "direct", "about"},
+    "TikTok": {"share", "video", "tag", "music", "discover", "login"},
+}
+
+
+def username_from_url(platform, url):
+    """Return a username only for an unambiguous platform profile URL."""
+    if not validate_creator_url(platform, url):
+        return ""
+    segments = [unquote(segment) for segment in urlsplit(url).path.split("/") if segment]
+    if len(segments) != 1:
+        return ""
+    segment = segments[0]
+    if platform == "TikTok":
+        if not segment.startswith("@"):
+            return ""
+        segment = segment[1:]
+    if segment.lower() in _RESERVED_PATHS.get(platform, set()):
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9._]{1,100}", segment) or segment.isdigit():
+        return ""
+    return "@" + segment
+
+
+class _CanonicalParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        values = {key.lower(): value for key, value in attrs if key and value}
+        if tag.lower() == "link" and "canonical" in values.get("rel", "").lower().split():
+            self.urls.append(values.get("href", ""))
+        if tag.lower() == "meta" and values.get("property", "").lower() == "og:url":
+            self.urls.append(values.get("content", ""))
+
+
+def fetch_creator_username(platform, url):
+    """Resolve public Facebook share URLs when possible; never guess share IDs."""
+    username = username_from_url(platform, url)
+    if username or platform != "Facebook" or not validate_creator_url(platform, url):
+        return username
+    if not urlsplit(url).path.lower().startswith("/share/"):
+        return ""
+    opener = build_opener(_NoRedirect())
+    for _ in range(3):
+        try:
+            request = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; VroombadoPortal/1.0)", "Accept": "text/html"})
+            with opener.open(request, timeout=4) as response:
+                if response.headers.get_content_type() != "text/html":
+                    return ""
+                html = response.read(256 * 1024).decode("utf-8", errors="replace")
+            parser = _CanonicalParser()
+            parser.feed(html)
+            for candidate in parser.urls:
+                username = username_from_url(platform, urljoin(url, candidate))
+                if username:
+                    return username
+            return ""
+        except HTTPError as exc:
+            if exc.code not in (301, 302, 303, 307, 308):
+                return ""
+            redirected = urljoin(url, exc.headers.get("Location", ""))
+            if not validate_creator_url(platform, redirected) or redirected == url:
+                return ""
+            username = username_from_url(platform, redirected)
+            if username:
+                return username
+            url = redirected
+        except (URLError, OSError, ValueError):
+            return ""
+    return ""
 
 
 class _PhotoParser(HTMLParser):
