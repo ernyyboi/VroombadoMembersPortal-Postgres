@@ -1,4 +1,7 @@
 .recent-members-panel{margin-bottom:20px}.dashboard-announcement-panel{margin-top:0}
+.theme-settings-panel{margin:20px 0;scroll-margin-top:90px}
+.theme-color-grid input[type=color]{height:52px;padding:4px;cursor:pointer}
+.theme-settings-panel .actions{flex-wrap:wrap}
 .dashboard-facebook{display:flex;align-items:center;gap:16px;margin-bottom:20px}
 .dashboard-facebook-icon{display:grid;place-items:center;flex:0 0 52px;width:52px;height:52px;border-radius:14px;background:#1877f2;color:#fff;font:bold 36px Arial,sans-serif}
 .dashboard-facebook-copy{flex:1;min-width:0}
@@ -289,3 +292,8 @@ html[data-theme="dark"] body.has-mobile-menu .sidebar-backdrop:not([hidden]){bac
 .dashboard-drag-handle{color:var(--muted,#718096);font-size:20px}
 .dashboard-customizer-panel .actions{flex-wrap:wrap}
 @media(max-width:700px){.dashboard-panels{grid-template-columns:1fr}.dashboard-widget-wide{grid-column:auto}.dashboard-customizer-panel{position:fixed;top:90px;left:16px;right:16px;width:auto;max-height:calc(100vh - 110px);overflow:auto}}
+/* Shared admin palette with neutral dark-mode surfaces. */
+html[data-theme="dark"] body{--navy:var(--theme-sidebar)!important;--blue:var(--theme-accent)!important;--orange:var(--theme-dark-link)!important;--bg:#111!important;--line:#454545!important;--nav-hover:#353535!important;--blue-soft:#333!important;--surface:#202020;--surface-alt:#2a2a2a;--text:#f2f2f2;--muted:#bcbcbc}
+html[data-theme="dark"] body .sidebar{background:var(--theme-sidebar)!important}
+html[data-theme="dark"] body .event-link,html[data-theme="dark"] body .member-name-link,html[data-theme="dark"] body .login-help a,html[data-theme="dark"] body .creator-link{color:var(--theme-dark-link)!important}
+html[data-theme="dark"] body .login-page,html[data-theme="dark"] body.login-page{background:linear-gradient(135deg,#111,var(--theme-sidebar))!important}
