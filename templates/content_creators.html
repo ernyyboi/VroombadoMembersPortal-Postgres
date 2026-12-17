@@ -25,12 +25,13 @@
       </div>
       <div><span class="creator-platform">{{ creator[2] }}</span><h2>{{ creator[1] }}</h2></div>
     </div>
+    {% if creator|length > 7 and creator[7] %}<p class="creator-username">{{ creator[7] }}</p>{% endif %}
     <a class="creator-link" href="{{ creator[3] }}" target="_blank" rel="noopener noreferrer">Visit {{ creator[2] }} profile <span aria-hidden="true">↗</span></a>
     {% if creator|length > 5 and creator[5] == 'member' %}
     {% if is_admin or session.member_id == creator[0] %}
     <div class="creator-actions">
       <a class="btn secondary small-btn" href="{{ url_for('member_detail', member_id=creator[0]) }}#profile-edit">Edit member profile</a>
-      <form method="post" action="{{ url_for('refresh_member_creator_photo', member_id=creator[0], platform=creator[2]) }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh {{ creator[2] }} photo</button></form>
+      <form method="post" action="{{ url_for('refresh_member_creator_photo', member_id=creator[0], platform=creator[2]) }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh {{ creator[2] }} account</button></form>
     </div>
     {% endif %}
     {% elif is_admin %}
@@ -41,7 +42,7 @@
       <button class="btn secondary small-btn" type="submit">Save photo</button>
     </form>
     <div class="creator-actions">
-      <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='refresh') }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh photo</button></form>
+      <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='refresh') }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh account</button></form>
       <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='delete') }}" onsubmit="return confirm('Remove this creator link?')"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Remove</button></form>
     </div>
     {% endif %}
