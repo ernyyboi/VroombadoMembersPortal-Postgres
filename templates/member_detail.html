@@ -119,7 +119,7 @@
           <label>Instagram URL<input type="url" name="instagram_url" maxlength="2048" value="{{ member.instagram_url }}" placeholder="https://www.instagram.com/username/"></label>
           <label>TikTok URL<input type="url" name="tiktok_url" maxlength="2048" value="{{ member.tiktok_url }}" placeholder="https://www.tiktok.com/@username"></label>
         </div>
-        <small>Only links provided here appear on Content Creators. Choose No to hide them; saved links are kept.</small>
+        <small>Only links provided here appear on Content Creators. The portal attempts to fetch each social profile photo; if unavailable, your member photo is used. Choose No to hide your links; they are kept for later.</small>
       </fieldset>
       <label class="span-2">Notes<textarea name="notes" rows="3">{{ member.notes or '' }}</textarea></label>
     </div>

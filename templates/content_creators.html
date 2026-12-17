@@ -18,16 +18,22 @@
   <article class="panel creator-card">
     <div class="creator-identity">
       <div class="creator-avatar-wrap">
-        {% if creator[4] %}<img class="creator-avatar" src="{{ creator[4] }}" alt="{{ creator[1] }} profile photo" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false">{% endif %}
-        <span class="creator-avatar creator-placeholder" {% if creator[4] %}hidden{% endif %}>{{ creator[1][:1]|upper }}</span>
+        {% set fallback = creator[6] if creator|length > 6 else '' %}
+        {% if creator[4] %}<img class="creator-avatar" src="{{ creator[4] }}" alt="{{ creator[1] }} {{ creator[2] }} profile photo" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false">{% endif %}
+        {% if fallback %}<img class="creator-avatar" src="{{ fallback }}" alt="{{ creator[1] }} member photo" loading="lazy" {% if creator[4] %}hidden{% endif %} onerror="this.hidden=true;this.nextElementSibling.hidden=false">{% endif %}
+        <span class="creator-avatar creator-placeholder" {% if creator[4] or fallback %}hidden{% endif %}>{{ creator[1][:1]|upper }}</span>
       </div>
       <div><span class="creator-platform">{{ creator[2] }}</span><h2>{{ creator[1] }}</h2></div>
     </div>
     <a class="creator-link" href="{{ creator[3] }}" target="_blank" rel="noopener noreferrer">Visit {{ creator[2] }} profile <span aria-hidden="true">↗</span></a>
-    {% if is_admin %}
     {% if creator|length > 5 and creator[5] == 'member' %}
-    <div class="creator-actions"><a class="btn secondary small-btn" href="{{ url_for('member_detail', member_id=creator[0]) }}#profile-edit">Edit member profile</a></div>
-    {% else %}
+    {% if is_admin or session.member_id == creator[0] %}
+    <div class="creator-actions">
+      <a class="btn secondary small-btn" href="{{ url_for('member_detail', member_id=creator[0]) }}#profile-edit">Edit member profile</a>
+      <form method="post" action="{{ url_for('refresh_member_creator_photo', member_id=creator[0], platform=creator[2]) }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh {{ creator[2] }} photo</button></form>
+    </div>
+    {% endif %}
+    {% elif is_admin %}
     <form class="creator-photo-upload" method="post" enctype="multipart/form-data" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='upload-photo') }}">
       <input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}">
       <label for="creator-photo-{{ creator[0] }}">Upload profile photo</label>
@@ -38,7 +44,6 @@
       <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='refresh') }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh photo</button></form>
       <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='delete') }}" onsubmit="return confirm('Remove this creator link?')"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Remove</button></form>
     </div>
-    {% endif %}
     {% endif %}
   </article>
   {% endfor %}
