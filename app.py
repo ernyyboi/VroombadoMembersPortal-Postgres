@@ -23,7 +23,7 @@ import time
 from email.message import EmailMessage
 from PIL import Image, ImageOps, UnidentifiedImageError
 from controllers.webservice import api
-from creator_photos import fetch_creator_photo, fetch_creator_username, username_from_url, valid_photo_url, validate_creator_url
+from creator_photos import fetch_creator_photo, fetch_creator_profile_name, fetch_creator_username, username_from_url, valid_photo_url, validate_creator_url
 try:
     import cloudinary
     from cloudinary import uploader as cloudinary_uploader
@@ -77,7 +77,8 @@ MEMBER_HEADERS = [
     "License Expiration", "License Renewal Date", "Photo", "Role",
     "Content Creator", "Facebook URL", "Instagram URL", "TikTok URL",
     "Facebook Photo URL", "Instagram Photo URL", "TikTok Photo URL",
-    "Facebook Username", "Instagram Username", "TikTok Username"
+    "Facebook Username", "Instagram Username", "TikTok Username",
+    "Facebook Profile Name", "Instagram Profile Name", "TikTok Profile Name"
 ]
 EVENT_HEADERS = [
     "Event ID", "Event Name", "Event Date", "Start Time", "Meeting Point",
@@ -96,7 +97,7 @@ CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
 CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ONLINE_PRESENCE_SECONDS = 90
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
-CREATOR_HEADERS = ["Creator ID", "Name", "Platform", "URL", "Photo URL", "Username"]
+CREATOR_HEADERS = ["Creator ID", "Name", "Platform", "URL", "Photo URL", "Username", "Profile Name"]
 MEMBER_CREATOR_PLATFORMS = {
     "Facebook": (22, 25, "facebook_url"),
     "Instagram": (23, 26, "instagram_url"),
@@ -1136,7 +1137,8 @@ def content_creators():
         wb = load_workbook(CREATOR_DB)
         ws = wb["Content Creators"]
         username = fetch_creator_username(platform, link)
-        ws.append([uuid.uuid4().hex, name, platform, link, photo, username])
+        profile_name = fetch_creator_profile_name(platform, link)
+        ws.append([uuid.uuid4().hex, name, platform, link, photo, username, profile_name])
         wb.save(CREATOR_DB)
         wb.close()
         flash("Creator link added." if photo else "Creator link added, but the platform did not provide a photo. You can upload one below.", "success")
@@ -1147,7 +1149,7 @@ def content_creators():
     wb = load_workbook(CREATOR_DB, read_only=True)
     rows = list(wb["Content Creators"].iter_rows(min_row=2, values_only=True))
     wb.close()
-    creators = [(*row[:4], row[4] if creator_photo_is_displayable(str(row[4] or "")) else "", "", "",
+    creators = [(row[0], str(row[6] or row[1] or "Member") if len(row) > 6 else str(row[1] or "Member"), row[2], row[3], row[4] if creator_photo_is_displayable(str(row[4] or "")) else "", "", "",
                  str(row[5] or "") if len(row) > 5 and row[5] else username_from_url(str(row[2]), str(row[3])))
                 for row in rows if len(row) >= 5 and row[0]
                 and validate_creator_url(str(row[2]), str(row[3]))]
@@ -1160,9 +1162,11 @@ def content_creators():
             if validate_creator_url(platform, link):
                 photo = str(member[photo_index] or "")
                 photo = photo if valid_photo_url(photo) else ""
-                member_creators.append((str(member[0]), str(member[1] or "Member"), platform,
+                username = str(member[photo_index + 3] or "") or username_from_url(platform, link)
+                profile_name = str(member[photo_index + 6] or "").strip()
+                member_creators.append((str(member[0]), profile_name or str(member[1] or "Member"), platform,
                                         link, photo, "member", str(member[19] or ""),
-                                        str(member[photo_index + 3] or "") or username_from_url(platform, link)))
+                                        username))
     # Keep independently added entries intact, but do not display the same link twice.
     member_links = {(row[2], row[3].rstrip("/").casefold()) for row in member_creators}
     creators = [row for row in creators if (row[2], row[3].rstrip("/").casefold()) not in member_links]
@@ -1194,6 +1198,7 @@ def refresh_member_creator_photo(member_id, platform):
         abort(404)
     photo = fetch_creator_photo(platform, link)
     username = fetch_creator_username(platform, link)
+    profile_name = fetch_creator_profile_name(platform, link)
     wb = load_workbook(MEMBER_DB)
     ws = wb["Members"]
     for row_number in range(2, ws.max_row + 1):
@@ -1206,9 +1211,17 @@ def refresh_member_creator_photo(member_id, platform):
                 ws.cell(row_number, photo_index + 1).value = photo
             if username:
                 ws.cell(row_number, photo_index + 4).value = username
+            if profile_name:
+                ws.cell(row_number, photo_index + 7).value = profile_name
             wb.save(MEMBER_DB)
             wb.close()
-            flash(f"{platform} account details refreshed." if photo or username else f"{platform} did not provide account details. Existing details were kept.", "success" if photo or username else "danger")
+            if photo or username or profile_name:
+                message = f"{platform} account details refreshed."
+                if not profile_name:
+                    message += " The platform did not provide a profile name; the existing name or portal name is used."
+                flash(message, "success" if profile_name else "warning")
+            else:
+                flash(f"{platform} did not provide account details. Existing details were kept.", "danger")
             return redirect(url_for("content_creators"))
     wb.close()
     abort(404)
@@ -1241,7 +1254,8 @@ def manage_content_creator(creator_id, action):
             platform, link = str(row[2] or ""), str(row[3] or "")
             photo = fetch_creator_photo(platform, link) if validate_creator_url(platform, link) else ""
             username = fetch_creator_username(platform, link)
-            if not photo and not username:
+            profile_name = fetch_creator_profile_name(platform, link)
+            if not photo and not username and not profile_name:
                 wb.close()
                 flash("The platform did not provide account details. Existing details were kept.", "danger")
                 return redirect(url_for("content_creators"))
@@ -1249,7 +1263,11 @@ def manage_content_creator(creator_id, action):
                 ws.cell(row_number, 5).value = photo
             if username:
                 ws.cell(row_number, 6).value = username
+            if profile_name:
+                ws.cell(row_number, 7).value = profile_name
             message = "Creator account details refreshed."
+            if not profile_name:
+                message += " The platform did not provide a profile name; the existing or entered name is used."
         wb.save(CREATOR_DB)
         wb.close()
         flash(message, "success")
@@ -1585,6 +1603,11 @@ def edit_member(member_id):
                         old_link = str(ws.cell(row_number, link_index + 1).value or "").strip()
                         old_photo = str(ws.cell(row_number, photo_index + 1).value or "")
                         old_username = str(ws.cell(row_number, photo_index + 4).value or "")
+                        old_profile_name = str(ws.cell(row_number, photo_index + 7).value or "")
+                        if new_link != old_link or (new_link and not old_profile_name):
+                            profile_name = fetch_creator_profile_name(platform, new_link) if new_link else ""
+                            if profile_name or new_link != old_link:
+                                ws.cell(row_number, photo_index + 7).value = profile_name
                         if new_link != old_link or (new_link and not old_username):
                             username = fetch_creator_username(platform, new_link) if new_link else ""
                             if username or new_link != old_link:

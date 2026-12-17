@@ -150,6 +150,80 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class _ProfileTitleParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() != "meta":
+            return
+        values = {key.lower(): value for key, value in attrs if key and value}
+        if values.get("property", "").lower() == "og:title":
+            self.title = values.get("content", "")
+
+
+def profile_name_from_title(platform, title):
+    """Normalize public profile metadata without treating login prompts as names."""
+    if not isinstance(title, str) or any(ord(char) < 32 or ord(char) == 127 for char in title):
+        return ""
+    title = " ".join(title.split())
+    if platform == "Instagram":
+        match = re.fullmatch(r"(.+?)\s*\(@[A-Za-z0-9._]+\)\s*(?:[•|].*)?", title)
+        if not match:
+            return ""
+        title = match.group(1).strip()
+    elif platform == "TikTok":
+        match = re.fullmatch(r"(.+?)\s*\(@[A-Za-z0-9._]+\)\s*(?:[|•].*)?", title)
+        if not match:
+            return ""
+        title = match.group(1).strip()
+    elif platform == "Facebook":
+        title = re.sub(r"\s*\|\s*Facebook\s*$", "", title, flags=re.IGNORECASE).strip()
+    else:
+        return ""
+    if not title or len(title) > 100 or any(ord(char) < 32 or ord(char) == 127 for char in title):
+        return ""
+    if title.casefold() in {"facebook", "instagram", "tiktok", "log in", "login", "sign up", "log into facebook", "facebook - log in or sign up", "log in or sign up to view", "log in to facebook", "facebook login"}:
+        return ""
+    return title
+
+
+def fetch_creator_profile_name(platform, url):
+    """Read an available profile name; never follow redirects outside the platform."""
+    if not validate_creator_url(platform, url):
+        return ""
+    opener = build_opener(_NoRedirect())
+    for _ in range(3):
+        try:
+            request = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; VroombadoPortal/1.0)", "Accept": "text/html"})
+            with opener.open(request, timeout=4) as response:
+                if response.headers.get_content_type() != "text/html":
+                    return ""
+                html = response.read(256 * 1024).decode("utf-8", errors="replace")
+            # Only trust titles for recognizable profiles, not posts or share pages.
+            if not username_from_url(platform, url):
+                if platform != "Facebook" or not urlsplit(url).path.lower().startswith("/share/"):
+                    return ""
+                canonical = _CanonicalParser()
+                canonical.feed(html)
+                if not any(username_from_url(platform, urljoin(url, candidate)) for candidate in canonical.urls):
+                    return ""
+            parser = _ProfileTitleParser()
+            parser.feed(html)
+            return profile_name_from_title(platform, parser.title)
+        except HTTPError as exc:
+            if exc.code not in (301, 302, 303, 307, 308):
+                return ""
+            redirected = urljoin(url, exc.headers.get("Location", ""))
+            if not validate_creator_url(platform, redirected) or redirected == url:
+                return ""
+            url = redirected
+        except (URLError, OSError, ValueError):
+            return ""
+    return ""
+
+
 def fetch_creator_photo(platform, url):
     """Fetch only an allowlisted profile page, then return a trusted HTTPS image URL."""
     if not validate_creator_url(platform, url):
