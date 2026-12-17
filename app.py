@@ -1065,7 +1065,19 @@ def register():
         wb.close()
         ensure_member_account(member_id)
         sync_account_access_role(member_id, role)
-        flash("Member registered successfully.", "success")
+        alphabet = string.ascii_letters + string.digits
+        temporary_password = "".join(secrets.choice(alphabet) for _ in range(10))
+        account_wb = load_workbook(ACCOUNT_DB)
+        account_ws = account_wb["Accounts"]
+        for row_number in range(2, account_ws.max_row + 1):
+            if str(account_ws.cell(row_number, 1).value or "").upper() == member_id.upper():
+                account_ws.cell(row_number, 3).value = generate_password_hash(temporary_password)
+                account_ws.cell(row_number, 6).value = "Yes"
+                break
+        account_wb.save(ACCOUNT_DB)
+        account_wb.close()
+        flash(f"Member registered successfully. Login ID: {member_id} | Temporary password: {temporary_password} "
+              "(share it with the member; they must change it at first login).", "success")
         return redirect(url_for("members"))
 
     return render_template("register.html", member_id=next_member_id(),
