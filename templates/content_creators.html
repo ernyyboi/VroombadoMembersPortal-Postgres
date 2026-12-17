@@ -6,8 +6,15 @@
   {% if is_admin %}<a class="btn primary" href="#add-creator">+ Add a creator</a>{% endif %}
 </header>
 
-<div class="creator-grid">
-  {% for creator in creators %}
+{% if creators %}
+{% for platform, accounts in creators|groupby(2) %}
+<section class="creator-group" aria-labelledby="creator-group-{{ loop.index }}">
+  <div class="creator-group-heading">
+    <h2 id="creator-group-{{ loop.index }}">{{ platform }}</h2>
+    <span>{{ accounts|length }} {{ 'account' if accounts|length == 1 else 'accounts' }}</span>
+  </div>
+  <div class="creator-grid">
+  {% for creator in accounts %}
   <article class="panel creator-card">
     <div class="creator-identity">
       <div class="creator-avatar-wrap">
@@ -18,27 +25,37 @@
     </div>
     <a class="creator-link" href="{{ creator[3] }}" target="_blank" rel="noopener noreferrer">Visit {{ creator[2] }} profile <span aria-hidden="true">↗</span></a>
     {% if is_admin %}
+    <form class="creator-photo-upload" method="post" enctype="multipart/form-data" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='upload-photo') }}">
+      <input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}">
+      <label for="creator-photo-{{ creator[0] }}">Upload profile photo</label>
+      <input id="creator-photo-{{ creator[0] }}" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+      <button class="btn secondary small-btn" type="submit">Save photo</button>
+    </form>
     <div class="creator-actions">
       <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='refresh') }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh photo</button></form>
       <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='delete') }}" onsubmit="return confirm('Remove this creator link?')"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Remove</button></form>
     </div>
     {% endif %}
   </article>
-  {% else %}
-  <div class="panel creator-empty"><strong>No creators added yet.</strong><p>Check back soon for links from our community.</p></div>
   {% endfor %}
-</div>
+  </div>
+</section>
+{% endfor %}
+{% else %}
+<div class="panel creator-empty"><strong>No creators added yet.</strong><p>Check back soon for links from our community.</p></div>
+{% endif %}
 
 {% if is_admin %}
 <section class="form-card creator-form" id="add-creator">
   <p class="eyebrow">FOR ADMINS</p><h2>Add a creator link</h2>
-  <p>Add each account separately. Profile photos are fetched when the platform makes them available.</p>
-  <form method="post" action="{{ url_for('content_creators') }}">
+  <p>Add each account separately. Photos are fetched when available; otherwise upload a profile photo.</p>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('content_creators') }}">
     <input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}">
     <div class="form-grid">
       <label>Creator or page name *<input name="name" maxlength="100" required></label>
       <label>Platform *<select name="platform" required><option value="">Select a platform</option><option>Facebook</option><option>TikTok</option><option>Instagram</option></select></label>
       <label class="span-2">Profile or page URL *<input name="url" type="url" maxlength="2048" placeholder="https://www.instagram.com/username/" required></label>
+      <label class="span-2">Profile photo (optional; JPEG, PNG or WebP, up to 4 MB)<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
     </div>
     <div class="actions"><button class="btn primary" type="submit">Add creator link</button></div>
   </form>
