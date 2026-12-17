@@ -75,7 +75,8 @@ MEMBER_HEADERS = [
     "Member ID", "Full Name", "Nickname", "Gender", "Birth Date", "Address",
     "Phone", "Email", "Emergency Contact", "Status", "Bike Model", "Plate Number",
     "Join Date", "Notes", "OR Expiration", "OR Number", "Renewal Date",
-    "License Expiration", "License Renewal Date", "Photo", "Role"
+    "License Expiration", "License Renewal Date", "Photo", "Role",
+    "Content Creator", "Facebook URL", "Instagram URL", "TikTok URL"
 ]
 EVENT_HEADERS = [
     "Event ID", "Event Name", "Event Date", "Start Time", "Meeting Point",
@@ -1076,7 +1077,7 @@ def register():
             request.form.get("plate_number", "").strip(),
             date.today().isoformat(), request.form.get("notes", "").strip(),
             request.form.get("or_expiration", ""), "", "",
-            request.form.get("license_expiration", ""), "", "",
+            request.form.get("license_expiration", ""), "",
             photo_path, role
         ])
         wb.save(MEMBER_DB)
@@ -1165,9 +1166,22 @@ def content_creators():
     wb = load_workbook(CREATOR_DB, read_only=True)
     rows = list(wb["Content Creators"].iter_rows(min_row=2, values_only=True))
     wb.close()
-    creators = [(*row[:4], row[4] if creator_photo_is_displayable(str(row[4] or "")) else "")
+    creators = [(*row[:4], row[4] if creator_photo_is_displayable(str(row[4] or "")) else "", "")
                 for row in rows if len(row) >= 5 and row[0]
                 and validate_creator_url(str(row[2]), str(row[3]))]
+    member_creators = []
+    for member in read_members():
+        if str(member[21] or "").strip().lower() != "yes":
+            continue
+        for platform, index in (("Facebook", 22), ("Instagram", 23), ("TikTok", 24)):
+            link = str(member[index] or "").strip()
+            if validate_creator_url(platform, link):
+                member_creators.append((str(member[0]), str(member[1] or "Member"), platform,
+                                        link, str(member[19] or ""), "member"))
+    # Keep independently added entries intact, but do not display the same link twice.
+    member_links = {(row[2], row[3].rstrip("/").casefold()) for row in member_creators}
+    creators = [row for row in creators if (row[2], row[3].rstrip("/").casefold()) not in member_links]
+    creators.extend(member_creators)
     return render_template("content_creators.html", creators=creators, is_admin=is_admin)
 
 
@@ -1453,6 +1467,23 @@ def edit_member(member_id):
 
     for row_number in range(2, ws.max_row + 1):
         if str(ws.cell(row_number, 1).value or "") == member_id:
+            creator_updates = None
+            if access_role in ("Admin", "Super Admin") and "content_creator" in request.form:
+                creator_csrf_check()
+                creator_status = request.form.get("content_creator", "")
+                if creator_status not in ("Yes", "No"):
+                    wb.close()
+                    flash("Select Yes or No for Content Creator.", "danger")
+                    return redirect(url_for("member_detail", member_id=member_id))
+                creator_updates = [creator_status]
+                if creator_status == "Yes":
+                    for platform, field in (("Facebook", "facebook_url"), ("Instagram", "instagram_url"), ("TikTok", "tiktok_url")):
+                        link = request.form.get(field, "").strip()
+                        if link and not validate_creator_url(platform, link):
+                            wb.close()
+                            flash(f"Enter a valid HTTPS {platform} profile link.", "danger")
+                            return redirect(url_for("member_detail", member_id=member_id))
+                        creator_updates.append(link)
             photo_path = str(ws.cell(row_number, 20).value or "")
             if access_role in ("Admin", "Super Admin"):
                 updated_photo = save_cropped_photo(member_id, request.form.get("cropped_photo", ""))
@@ -1520,6 +1551,9 @@ def edit_member(member_id):
             ]
             for column, value in enumerate(values, start=1):
                 ws.cell(row_number, column).value = value
+            if creator_updates:
+                for column, value in enumerate(creator_updates, start=22):
+                    ws.cell(row_number, column).value = value
             wb.save(MEMBER_DB)
             wb.close()
             sync_account_access_role(member_id, role_value)
@@ -1609,10 +1643,16 @@ def member_detail(member_id):
                 "license_expiration": str(row[17] or "") if len(row) > 17 else "",
                 "license_renewal_date": str(row[18] or "") if len(row) > 18 else "",
                 "photo": str(row[19] or "") if len(row) > 19 else "",
-                "role": str(row[20] or "Member") if len(row) > 20 else "Member"
+                "role": str(row[20] or "Member") if len(row) > 20 else "Member",
+                "content_creator": str(row[21] or "No"),
+                "facebook_url": str(row[22] or ""),
+                "instagram_url": str(row[23] or ""),
+                "tiktok_url": str(row[24] or "")
             }
             can_edit = access_role in ("Admin", "Super Admin") or (access_role == "Member" and member_id == session.get("member_id"))
             attendance_history = read_member_attendance(member_id)
+            if access_role in ("Admin", "Super Admin") and not session.get("creator_csrf_token"):
+                session["creator_csrf_token"] = secrets.token_urlsafe(32)
             return render_template("member_detail.html", member=member,
                                    attendance_history=attendance_history,
                                    can_edit=can_edit,
