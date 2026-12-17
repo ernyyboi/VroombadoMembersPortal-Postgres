@@ -24,6 +24,12 @@ from collections import Counter
 from email.message import EmailMessage
 from PIL import Image, ImageOps, UnidentifiedImageError
 from controllers.webservice import api
+try:
+    import cloudinary
+    from cloudinary import uploader as cloudinary_uploader
+except ImportError:
+    cloudinary = None
+    cloudinary_uploader = None
 
 BASE_DIR = os.environ.get('BIGBIKE_APP_DIR', str(Path(__file__).resolve().parent))
 MEMBER_DB = str(Path(BASE_DIR) / "BigBikeMembers.xlsx")
@@ -49,6 +55,18 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY")
 if not app.secret_key:
     raise RuntimeError("SECRET_KEY must be configured.")
+_cloudinary_credentials = {
+    "cloud_name": os.environ.get("CLOUDINARY_CLOUD_NAME", "").strip(),
+    "api_key": os.environ.get("CLOUDINARY_API_KEY", "").strip(),
+    "api_secret": os.environ.get("CLOUDINARY_API_SECRET", "").strip(),
+}
+CLOUDINARY_ENABLED = any(_cloudinary_credentials.values())
+if CLOUDINARY_ENABLED:
+    if not all(_cloudinary_credentials.values()):
+        raise RuntimeError("Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET together.")
+    if cloudinary is None or cloudinary_uploader is None:
+        raise RuntimeError("Install the cloudinary package to enable Cloudinary uploads.")
+    cloudinary.config(**_cloudinary_credentials, secure=True)
 app.register_blueprint(api)
 
 MEMBER_HEADERS = [
@@ -124,6 +142,24 @@ DEFAULT_BRANDING = {
 }
 
 
+def upload_image_to_cloudinary(source, folder, public_id):
+    """Return a hosted image URL, None if Cloudinary is disabled, or an empty string on failure."""
+    if not CLOUDINARY_ENABLED:
+        return None
+    try:
+        result = cloudinary_uploader.upload(
+            source,
+            folder=folder,
+            public_id=public_id,
+            resource_type="image",
+            overwrite=False,
+        )
+        return str(result.get("secure_url") or "")
+    except Exception:
+        app.logger.exception("Cloudinary image upload failed for folder %s", folder)
+        return ""
+
+
 def read_branding_settings():
     try:
         with BRANDING_SETTINGS_PATH.open("r", encoding="utf-8") as settings_file:
@@ -145,7 +181,13 @@ def save_branding_logo(upload):
         image = ImageOps.exif_transpose(Image.open(upload.stream)).convert("RGBA")
         image.thumbnail((1600, 1600))
         filename = f"{uuid.uuid4().hex}.png"
-        image.save(BRANDING_DIR / filename, format="PNG", optimize=True)
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG", optimize=True)
+        buffer.seek(0)
+        cloudinary_url = upload_image_to_cloudinary(buffer, "system_branding", filename.rsplit(".", 1)[0])
+        if cloudinary_url is not None:
+            return cloudinary_url
+        (BRANDING_DIR / filename).write_bytes(buffer.getvalue())
         return f"/static/system_branding/{filename}"
     except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
         return ""
@@ -433,6 +475,11 @@ def save_member_photo(member_id, upload):
     if extension not in ALLOWED_PHOTO_EXTENSIONS:
         return ""
     unique_name = f"{member_id}_{uuid.uuid4().hex}.{extension}"
+    cloudinary_url = upload_image_to_cloudinary(
+        upload.stream, "member_photos", Path(unique_name).stem
+    )
+    if cloudinary_url is not None:
+        return cloudinary_url
     upload.save(PHOTO_DIR / unique_name)
     return f"/static/member_photos/{unique_name}"
 
@@ -442,11 +489,23 @@ def save_cropped_photo(member_id, data_url):
         return ""
     try:
         payload = data_url.split(",", 1)[1]
-        image_bytes = base64.b64decode(payload)
+        image_bytes = base64.b64decode(payload, validate=True)
+        image = Image.open(io.BytesIO(image_bytes))
+        image.verify()
+        image = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+        image.thumbnail((1600, 1600))
         filename = f"{member_id}_{uuid.uuid4().hex}.jpg"
-        (PHOTO_DIR / filename).write_bytes(image_bytes)
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=90, optimize=True)
+        buffer.seek(0)
+        cloudinary_url = upload_image_to_cloudinary(
+            buffer, "member_photos", Path(filename).stem
+        )
+        if cloudinary_url is not None:
+            return cloudinary_url
+        (PHOTO_DIR / filename).write_bytes(buffer.getvalue())
         return f"/static/member_photos/{filename}"
-    except Exception:
+    except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
         return ""
 
 
@@ -705,6 +764,12 @@ def save_merch_image(upload, folder):
     if extension not in ALLOWED_PHOTO_EXTENSIONS:
         return ""
     unique_name = f"{uuid.uuid4().hex}_{filename}"
+    cloudinary_folder = "merch_qr" if folder == MERCH_QR_DIR else "payment_proofs"
+    cloudinary_url = upload_image_to_cloudinary(
+        upload.stream, cloudinary_folder, Path(unique_name).stem
+    )
+    if cloudinary_url is not None:
+        return cloudinary_url
     upload.save(folder / unique_name)
     if folder == MERCH_QR_DIR:
         return f"/static/merch_qr/{unique_name}"
