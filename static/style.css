@@ -92,12 +92,11 @@ html[data-theme="dark"] body .purchase-checkout-summary .purchase-checkout-total
 .hierarchy-level:not(:last-child)::after{position:absolute;top:100%;left:50%;content:"↓";color:var(--orange);font-size:20px;font-weight:800;line-height:26px;transform:translateX(-50%)}
 .hierarchy-card{padding:16px 20px;border:1px solid var(--line);border-left:5px solid var(--blue);border-radius:10px;background:var(--bg);text-align:center}
 .hierarchy-level:first-child .hierarchy-card{border-left-color:var(--orange)}
-.hierarchy-card h3{margin:0;color:var(--navy)}
-.hierarchy-card ul{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px 0 0;padding:0;list-style:none}
-.hierarchy-card li{padding:6px 10px;border-radius:20px;background:#e8eef4;color:#40566b;font-size:13px;font-weight:700}
+.hierarchy-position{margin:0;color:var(--muted,#718096);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.hierarchy-card ul{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:8px 0 0;padding:0;list-style:none}
+.hierarchy-card li.hierarchy-name{padding:7px 12px;border-radius:20px;background:#e8eef4;color:#40566b;font-size:16px;font-weight:800}
 .hierarchy-card .hierarchy-empty{margin:8px 0 0;color:#718096;font-size:13px}
 html[data-theme="dark"] .hierarchy-card{background:var(--surface-alt);border-color:var(--line)}
-html[data-theme="dark"] .hierarchy-card h3{color:var(--text)}
 html[data-theme="dark"] .hierarchy-card li{background:#293849;color:var(--text)}
 .branding-preview{display:grid;align-content:start;gap:10px;padding:16px;border:1px solid var(--line);border-radius:10px;background:#f8fafc}
 .branding-preview>img{width:110px;height:110px;object-fit:contain;border-radius:10px;background:white;padding:6px}
