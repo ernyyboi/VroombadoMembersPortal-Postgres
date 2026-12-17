@@ -94,7 +94,7 @@ html[data-theme="dark"] body .purchase-checkout-summary .purchase-checkout-total
 .hierarchy-level:first-child .hierarchy-card{border-left-color:var(--orange)}
 .hierarchy-position{margin:0;color:var(--muted,#718096);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
 .hierarchy-card ul{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:8px 0 0;padding:0;list-style:none}
-.hierarchy-card li.hierarchy-name{padding:8px 14px;border-radius:20px;background:#e8eef4;color:#40566b;font-size:22px;font-weight:800;line-height:1.25}
+.hierarchy-card ul li,.hierarchy-card li.hierarchy-name{padding:8px 14px;border-radius:20px;background:#e8eef4;color:#40566b;font-size:24px;font-weight:800;line-height:1.25}
 .hierarchy-card .hierarchy-empty{margin:8px 0 0;color:#718096;font-size:13px}
 html[data-theme="dark"] .hierarchy-card{background:var(--surface-alt);border-color:var(--line)}
 html[data-theme="dark"] .hierarchy-card li{background:#293849;color:var(--text)}
