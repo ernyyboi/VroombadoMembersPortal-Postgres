@@ -24,6 +24,7 @@ from collections import Counter
 from email.message import EmailMessage
 from PIL import Image, ImageOps, UnidentifiedImageError
 from controllers.webservice import api
+from creator_photos import fetch_creator_photo, valid_photo_url, validate_creator_url
 try:
     import cloudinary
     from cloudinary import uploader as cloudinary_uploader
@@ -42,6 +43,7 @@ MERCH_PAYMENT_DB = str(Path(BASE_DIR) / "BigBikeMerchPayments.xlsx")
 CHAT_DB = str(Path(BASE_DIR) / "BigBikeChat.xlsx")
 CHAT_READ_DB = str(Path(BASE_DIR) / "BigBikeChatReadReceipts.xlsx")
 ANNOUNCEMENT_DB = str(Path(BASE_DIR) / "BigBikeAnnouncements.xlsx")
+CREATOR_DB = str(Path(BASE_DIR) / "BigBikeContentCreators.xlsx")
 
 def member_role_to_access_role(member_role):
     role = str(member_role or "").strip()
@@ -92,6 +94,7 @@ CHAT_HEADERS = ["Message ID", "Member ID", "Member Name", "Message", "Sent At"]
 CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ONLINE_PRESENCE_SECONDS = 90
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
+CREATOR_HEADERS = ["Creator ID", "Name", "Platform", "URL", "Photo URL"]
 DASHBOARD_PANEL_IDS = (
     "stats", "recent-members", "hierarchy", "expiration-warnings",
     "schedule", "announcements", "birthdays",
@@ -261,6 +264,7 @@ def ensure_workbooks():
         (CHAT_DB, "Chat Messages", CHAT_HEADERS),
         (CHAT_READ_DB, "Chat Read Receipts", CHAT_READ_HEADERS),
         (ANNOUNCEMENT_DB, "Announcements", ANNOUNCEMENT_HEADERS),
+        (CREATOR_DB, "Content Creators", CREATOR_HEADERS),
     )
     for file_name, sheet_name, headers in workbook_sheets:
         ensure_sheet(file_name, sheet_name, headers)
@@ -1087,6 +1091,79 @@ def register():
                            is_super_admin=session.get("access_role") == "Super Admin")
 
 
+@app.route("/content-creators", methods=["GET", "POST"])
+def content_creators():
+    is_admin = session.get("access_role") in ("Admin", "Super Admin")
+    if request.method == "POST":
+        if not is_admin:
+            abort(403)
+        creator_csrf_check()
+        name = request.form.get("name", "").strip()
+        platform = request.form.get("platform", "").strip()
+        link = validate_creator_url(platform, request.form.get("url", "").strip())
+        if not name or len(name) > 100 or not link:
+            flash("Enter a name and a valid HTTPS profile link for the selected platform.", "danger")
+            return redirect(url_for("content_creators"))
+
+        photo = fetch_creator_photo(platform, link)
+        wb = load_workbook(CREATOR_DB)
+        ws = wb["Content Creators"]
+        ws.append([uuid.uuid4().hex, name, platform, link, photo])
+        wb.save(CREATOR_DB)
+        wb.close()
+        flash("Creator link added." if photo else "Creator link added, but the platform did not provide a profile photo.", "success")
+        return redirect(url_for("content_creators"))
+
+    if is_admin and not session.get("creator_csrf_token"):
+        session["creator_csrf_token"] = secrets.token_urlsafe(32)
+    wb = load_workbook(CREATOR_DB, read_only=True)
+    rows = list(wb["Content Creators"].iter_rows(min_row=2, values_only=True))
+    wb.close()
+    creators = [(*row[:4], row[4] if valid_photo_url(str(row[4] or "")) else "")
+                for row in rows if len(row) >= 5 and row[0]
+                and validate_creator_url(str(row[2]), str(row[3]))]
+    return render_template("content_creators.html", creators=creators, is_admin=is_admin)
+
+
+def creator_csrf_check():
+    expected = session.get("creator_csrf_token", "")
+    supplied = request.form.get("csrf_token", "")
+    if not expected or not secrets.compare_digest(expected.encode("utf-8"), supplied.encode("utf-8")):
+        abort(400)
+
+
+@app.route("/content-creators/<creator_id>/<action>", methods=["POST"])
+def manage_content_creator(creator_id, action):
+    if session.get("access_role") not in ("Admin", "Super Admin"):
+        abort(403)
+    creator_csrf_check()
+    if action not in ("delete", "refresh"):
+        abort(404)
+    wb = load_workbook(CREATOR_DB)
+    ws = wb["Content Creators"]
+    for row_number, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        if str(row[0] or "") != creator_id:
+            continue
+        if action == "delete":
+            ws.delete_rows(row_number)
+            message = "Creator link removed."
+        else:
+            platform, link = str(row[2] or ""), str(row[3] or "")
+            photo = fetch_creator_photo(platform, link) if validate_creator_url(platform, link) else ""
+            if not photo:
+                wb.close()
+                flash("The platform did not provide a profile photo. The existing photo was kept.", "danger")
+                return redirect(url_for("content_creators"))
+            ws.cell(row_number, 5).value = photo
+            message = "Creator photo refreshed."
+        wb.save(CREATOR_DB)
+        wb.close()
+        flash(message, "success")
+        return redirect(url_for("content_creators"))
+    wb.close()
+    abort(404)
+
+
 @app.route("/events")
 def events():
     tab = request.args.get("tab", "events")
@@ -1551,7 +1628,7 @@ def restrict_access():
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "attendance_scanner", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "chat_online", "merch_unread"}
+        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "attendance_scanner", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "chat_online", "merch_unread", "content_creators", "manage_content_creator"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
