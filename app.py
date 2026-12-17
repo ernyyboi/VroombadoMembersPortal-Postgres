@@ -172,6 +172,10 @@ def upload_image_to_cloudinary(source, folder, public_id):
 
 
 def read_branding_settings():
+    """Branding lives in PostgreSQL so it survives deployments; the JSON file is a legacy fallback."""
+    stored = get_setting("system_branding", None)
+    if isinstance(stored, dict):
+        return {**DEFAULT_BRANDING, **stored}
     try:
         with BRANDING_SETTINGS_PATH.open("r", encoding="utf-8") as settings_file:
             settings = json.load(settings_file)
@@ -198,8 +202,11 @@ def save_branding_logo(upload):
         cloudinary_url = upload_image_to_cloudinary(buffer, "system_branding", filename.rsplit(".", 1)[0])
         if cloudinary_url is not None:
             return cloudinary_url
-        (BRANDING_DIR / filename).write_bytes(buffer.getvalue())
-        return f"/static/system_branding/{filename}"
+        # No Cloudinary: embed a compact logo in PostgreSQL so it survives deployments.
+        image.thumbnail((600, 600))
+        compact = io.BytesIO()
+        image.save(compact, format="PNG", optimize=True)
+        return "data:image/png;base64," + base64.b64encode(compact.getvalue()).decode("ascii")
     except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
         return ""
 
@@ -2309,9 +2316,7 @@ def admin_update_settings():
                 return redirect(url_for("administration"))
             branding[key] = logo_path
 
-    temporary_path = BRANDING_SETTINGS_PATH.with_suffix(".tmp")
-    temporary_path.write_text(json.dumps(branding, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary_path.replace(BRANDING_SETTINGS_PATH)
+    set_setting("system_branding", branding)
     flash("System branding updated successfully.", "success")
     return redirect(url_for("administration"))
 
