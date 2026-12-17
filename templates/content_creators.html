@@ -25,6 +25,9 @@
     </div>
     <a class="creator-link" href="{{ creator[3] }}" target="_blank" rel="noopener noreferrer">Visit {{ creator[2] }} profile <span aria-hidden="true">↗</span></a>
     {% if is_admin %}
+    {% if creator|length > 5 and creator[5] == 'member' %}
+    <div class="creator-actions"><a class="btn secondary small-btn" href="{{ url_for('member_detail', member_id=creator[0]) }}#profile-edit">Edit member profile</a></div>
+    {% else %}
     <form class="creator-photo-upload" method="post" enctype="multipart/form-data" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='upload-photo') }}">
       <input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}">
       <label for="creator-photo-{{ creator[0] }}">Upload profile photo</label>
@@ -35,6 +38,7 @@
       <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='refresh') }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh photo</button></form>
       <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='delete') }}" onsubmit="return confirm('Remove this creator link?')"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Remove</button></form>
     </div>
+    {% endif %}
     {% endif %}
   </article>
   {% endfor %}
