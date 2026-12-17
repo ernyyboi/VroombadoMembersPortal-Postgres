@@ -83,7 +83,7 @@
 <div id="profile-edit-tab" class="profile-tab-content" style="display:none">
   <div class="page-header"><div><p class="eyebrow">UPDATE PROFILE</p><h2>Edit Member</h2></div></div>
   <form method="post" action="{{ url_for('edit_member', member_id=member.id) }}" enctype="multipart/form-data">
-    {% if is_admin %}<input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}">{% endif %}
+    <input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}">
     <div class="form-grid">
       <label>Full Name *<input name="full_name" value="{{ member.name }}" required></label>
       <label>Nickname<input name="nickname" value="{{ member.nickname or '' }}"></label>
@@ -106,7 +106,6 @@
       <dialog id="memberCameraDialog" class="member-dialog"><div class="dialog-header"><div><p class="eyebrow">DEVICE CAMERA</p><h2>Take Member Photo</h2></div><button type="button" class="dialog-close" onclick="stopMemberCamera()">×</button></div><video id="memberCameraVideo" autoplay playsinline style="display:block;width:100%;max-height:60vh;background:#111;border-radius:10px"></video><p id="memberCameraStatus" class="qr-status" aria-live="polite"></p><div class="actions"><button type="button" class="btn primary" onclick="captureMemberPhoto()">Capture Photo</button><button type="button" class="btn secondary" onclick="stopMemberCamera()">Cancel</button></div></dialog>
       {% endif %}
       {% if is_admin %}<label>Role<select name="role"><option {% if member.role == 'Member' %}selected{% endif %}>Member</option><option {% if member.role == 'Admin' %}selected{% endif %}>Admin</option><option {% if member.role == 'President' %}selected{% endif %}>President</option><option {% if member.role == 'Founder' %}selected{% endif %}>Founder</option>{% if is_super_admin %}<option {% if member.role == 'Super Admin' %}selected{% endif %}>Super Admin</option>{% endif %}</select></label>{% endif %}
-      {% if is_admin %}
       <label>Content Creator?
         <select name="content_creator" id="contentCreatorSelect">
           <option value="No" {% if member.content_creator != 'Yes' %}selected{% endif %}>No</option>
@@ -122,7 +121,6 @@
         </div>
         <small>Only links provided here appear on Content Creators. Choose No to hide them; saved links are kept.</small>
       </fieldset>
-      {% endif %}
       <label class="span-2">Notes<textarea name="notes" rows="3">{{ member.notes or '' }}</textarea></label>
     </div>
     <div class="actions"><button class="btn primary" type="submit">Save Changes</button></div>
