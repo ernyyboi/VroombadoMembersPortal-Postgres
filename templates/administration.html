@@ -28,6 +28,19 @@
   </div>
 </section>
 
+<section class="panel branding-settings-panel theme-settings-panel" id="theme-settings">
+  <h2>Portal Colors</h2>
+  <p>These colors apply to everyone. Choose dark colors so white text remains readable. Members can still switch between light and dark mode.</p>
+  <form method="post" action="{{ url_for('update_portal_theme') }}">
+    <input type="hidden" name="csrf_token" value="{{ session.theme_csrf_token }}">
+    <div class="form-grid theme-color-grid">
+      <label>Accent and buttons<input type="color" name="accent" value="{{ system_theme.blue }}" required></label>
+      <label>Sidebar<input type="color" name="sidebar" value="{{ system_theme.navy }}" required></label>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit" name="action" value="save">Save Colors</button><button class="btn secondary" type="submit" name="action" value="reset">Restore Red, White &amp; Black</button></div>
+  </form>
+</section>
+
 <section class="panel branding-settings-panel">
   <h2>System Branding</h2>
   <p>Update the name and logos shown on the login screen and sidebar. Images are stored locally with the app and support PNG, JPEG, or WebP.</p>
