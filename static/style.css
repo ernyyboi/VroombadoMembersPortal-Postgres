@@ -3,6 +3,7 @@
 .theme-color-grid input[type=color]{height:52px;padding:4px;cursor:pointer}
 .theme-settings-panel .actions{flex-wrap:wrap}
 .dashboard-facebook{display:flex;align-items:center;gap:16px;margin-bottom:20px}
+.dashboard-welcome{text-align:center;margin-bottom:20px}
 .dashboard-facebook-icon{display:grid;place-items:center;flex:0 0 52px;width:52px;height:52px;border-radius:14px;background:#1877f2;color:#fff;font:bold 36px Arial,sans-serif}
 .dashboard-facebook-copy{flex:1;min-width:0}
 .dashboard-facebook-copy h2{margin:4px 0;font-size:19px}
