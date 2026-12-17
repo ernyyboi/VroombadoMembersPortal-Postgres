@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block title %}Content Creators - BigBike Group{% endblock %}
+{% block content %}
+<header class="page-header creator-header">
+  <div><p class="eyebrow">OUR COMMUNITY</p><h1>Content Creators</h1><p>Discover and support the creators in our riding community.</p></div>
+  {% if is_admin %}<a class="btn primary" href="#add-creator">+ Add a creator</a>{% endif %}
+</header>
+
+<div class="creator-grid">
+  {% for creator in creators %}
+  <article class="panel creator-card">
+    <div class="creator-identity">
+      <div class="creator-avatar-wrap">
+        {% if creator[4] %}<img class="creator-avatar" src="{{ creator[4] }}" alt="{{ creator[1] }} profile photo" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false">{% endif %}
+        <span class="creator-avatar creator-placeholder" {% if creator[4] %}hidden{% endif %}>{{ creator[1][:1]|upper }}</span>
+      </div>
+      <div><span class="creator-platform">{{ creator[2] }}</span><h2>{{ creator[1] }}</h2></div>
+    </div>
+    <a class="creator-link" href="{{ creator[3] }}" target="_blank" rel="noopener noreferrer">Visit {{ creator[2] }} profile <span aria-hidden="true">↗</span></a>
+    {% if is_admin %}
+    <div class="creator-actions">
+      <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='refresh') }}"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Refresh photo</button></form>
+      <form method="post" action="{{ url_for('manage_content_creator', creator_id=creator[0], action='delete') }}" onsubmit="return confirm('Remove this creator link?')"><input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}"><button class="btn secondary small-btn" type="submit">Remove</button></form>
+    </div>
+    {% endif %}
+  </article>
+  {% else %}
+  <div class="panel creator-empty"><strong>No creators added yet.</strong><p>Check back soon for links from our community.</p></div>
+  {% endfor %}
+</div>
+
+{% if is_admin %}
+<section class="form-card creator-form" id="add-creator">
+  <p class="eyebrow">FOR ADMINS</p><h2>Add a creator link</h2>
+  <p>Add each account separately. Profile photos are fetched when the platform makes them available.</p>
+  <form method="post" action="{{ url_for('content_creators') }}">
+    <input type="hidden" name="csrf_token" value="{{ session.creator_csrf_token }}">
+    <div class="form-grid">
+      <label>Creator or page name *<input name="name" maxlength="100" required></label>
+      <label>Platform *<select name="platform" required><option value="">Select a platform</option><option>Facebook</option><option>TikTok</option><option>Instagram</option></select></label>
+      <label class="span-2">Profile or page URL *<input name="url" type="url" maxlength="2048" placeholder="https://www.instagram.com/username/" required></label>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit">Add creator link</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
