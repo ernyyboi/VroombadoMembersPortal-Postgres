@@ -76,7 +76,8 @@ MEMBER_HEADERS = [
     "Phone", "Email", "Emergency Contact", "Status", "Bike Model", "Plate Number",
     "Join Date", "Notes", "OR Expiration", "OR Number", "Renewal Date",
     "License Expiration", "License Renewal Date", "Photo", "Role",
-    "Content Creator", "Facebook URL", "Instagram URL", "TikTok URL"
+    "Content Creator", "Facebook URL", "Instagram URL", "TikTok URL",
+    "Facebook Photo URL", "Instagram Photo URL", "TikTok Photo URL"
 ]
 EVENT_HEADERS = [
     "Event ID", "Event Name", "Event Date", "Start Time", "Meeting Point",
@@ -96,6 +97,11 @@ CHAT_READ_HEADERS = ["Member ID", "Last Read Message ID"]
 ONLINE_PRESENCE_SECONDS = 90
 ANNOUNCEMENT_HEADERS = ["Announcement ID", "Posted By", "Title", "Message", "Posted At"]
 CREATOR_HEADERS = ["Creator ID", "Name", "Platform", "URL", "Photo URL"]
+MEMBER_CREATOR_PLATFORMS = {
+    "Facebook": (22, 25, "facebook_url"),
+    "Instagram": (23, 26, "instagram_url"),
+    "TikTok": (24, 27, "tiktok_url"),
+}
 DASHBOARD_PANEL_IDS = (
     "stats", "recent-members", "hierarchy", "expiration-warnings",
     "schedule", "announcements", "birthdays",
@@ -1161,7 +1167,7 @@ def content_creators():
         flash("Creator link added." if photo else "Creator link added, but the platform did not provide a photo. You can upload one below.", "success")
         return redirect(url_for("content_creators"))
 
-    if is_admin and not session.get("creator_csrf_token"):
+    if not session.get("creator_csrf_token"):
         session["creator_csrf_token"] = secrets.token_urlsafe(32)
     wb = load_workbook(CREATOR_DB, read_only=True)
     rows = list(wb["Content Creators"].iter_rows(min_row=2, values_only=True))
@@ -1173,11 +1179,13 @@ def content_creators():
     for member in read_members():
         if str(member[21] or "").strip().lower() != "yes":
             continue
-        for platform, index in (("Facebook", 22), ("Instagram", 23), ("TikTok", 24)):
-            link = str(member[index] or "").strip()
+        for platform, (link_index, photo_index, _) in MEMBER_CREATOR_PLATFORMS.items():
+            link = str(member[link_index] or "").strip()
             if validate_creator_url(platform, link):
+                photo = str(member[photo_index] or "")
+                photo = photo if valid_photo_url(photo) else ""
                 member_creators.append((str(member[0]), str(member[1] or "Member"), platform,
-                                        link, str(member[19] or ""), "member"))
+                                        link, photo, "member", str(member[19] or "")))
     # Keep independently added entries intact, but do not display the same link twice.
     member_links = {(row[2], row[3].rstrip("/").casefold()) for row in member_creators}
     creators = [row for row in creators if (row[2], row[3].rstrip("/").casefold()) not in member_links]
@@ -1190,6 +1198,42 @@ def creator_csrf_check():
     supplied = request.form.get("csrf_token", "")
     if not expected or not secrets.compare_digest(expected.encode("utf-8"), supplied.encode("utf-8")):
         abort(400)
+
+
+@app.route("/content-creators/member/<member_id>/<platform>/refresh", methods=["POST"])
+def refresh_member_creator_photo(member_id, platform):
+    role = session.get("access_role")
+    if role not in ("Admin", "Super Admin") and not (role == "Member" and session.get("member_id") == member_id):
+        abort(403)
+    creator_csrf_check()
+    if platform not in MEMBER_CREATOR_PLATFORMS:
+        abort(404)
+    link_index, photo_index, _ = MEMBER_CREATOR_PLATFORMS[platform]
+    member = next((row for row in read_members() if str(row[0] or "") == member_id), None)
+    if not member or str(member[21] or "").lower() != "yes":
+        abort(404)
+    link = str(member[link_index] or "").strip()
+    if not validate_creator_url(platform, link):
+        abort(404)
+    photo = fetch_creator_photo(platform, link)
+    if not valid_photo_url(photo):
+        flash(f"{platform} did not provide an accessible profile photo. The existing photo was kept.", "danger")
+        return redirect(url_for("content_creators"))
+    wb = load_workbook(MEMBER_DB)
+    ws = wb["Members"]
+    for row_number in range(2, ws.max_row + 1):
+        if str(ws.cell(row_number, 1).value or "") == member_id:
+            if str(ws.cell(row_number, 22).value or "").strip().lower() != "yes" or str(ws.cell(row_number, link_index + 1).value or "").strip() != link:
+                wb.close()
+                flash("The creator link changed. Please refresh the photo again.", "danger")
+                return redirect(url_for("content_creators"))
+            ws.cell(row_number, photo_index + 1).value = photo
+            wb.save(MEMBER_DB)
+            wb.close()
+            flash(f"{platform} photo refreshed.", "success")
+            return redirect(url_for("content_creators"))
+    wb.close()
+    abort(404)
 
 
 @app.route("/content-creators/<creator_id>/<action>", methods=["POST"])
@@ -1552,6 +1596,22 @@ def edit_member(member_id):
             for column, value in enumerate(values, start=1):
                 ws.cell(row_number, column).value = value
             if creator_updates:
+                if creator_updates[0] == "Yes":
+                    unavailable = []
+                    for platform, (link_index, photo_index, _) in MEMBER_CREATOR_PLATFORMS.items():
+                        new_link = creator_updates[link_index - 21]
+                        old_link = str(ws.cell(row_number, link_index + 1).value or "").strip()
+                        old_photo = str(ws.cell(row_number, photo_index + 1).value or "")
+                        if new_link != old_link or (new_link and not valid_photo_url(old_photo)):
+                            photo = fetch_creator_photo(platform, new_link) if new_link else ""
+                            if valid_photo_url(photo):
+                                ws.cell(row_number, photo_index + 1).value = photo
+                            elif new_link != old_link:
+                                ws.cell(row_number, photo_index + 1).value = ""
+                            if new_link and not valid_photo_url(photo):
+                                unavailable.append(platform)
+                    if unavailable:
+                        flash("Profile photos unavailable from " + ", ".join(unavailable) + "; the member photo will be used instead.", "warning")
                 for column, value in enumerate(creator_updates, start=22):
                     ws.cell(row_number, column).value = value
             wb.save(MEMBER_DB)
@@ -1722,7 +1782,7 @@ def restrict_access():
             return redirect(url_for("member_detail", member_id=session.get("member_id")))
 
     if role == "Member":
-        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "attendance_scanner", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "chat_online", "merch_unread", "content_creators", "manage_content_creator"}
+        allowed = {"dashboard", "save_dashboard_layout", "schedule", "events", "event_attendance", "attendance_scanner", "member_detail", "own_profile", "edit_member", "change_profile_password", "logout", "merch", "purchase_merch", "merch_payment_history", "member_qr", "chat_room", "chat_messages", "chat_unread", "chat_online", "merch_unread", "content_creators", "manage_content_creator", "refresh_member_creator_photo"}
         if endpoint not in allowed:
             return redirect(url_for("own_profile"))
     return None
