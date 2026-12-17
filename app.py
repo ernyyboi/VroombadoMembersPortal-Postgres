@@ -1468,7 +1468,7 @@ def edit_member(member_id):
     for row_number in range(2, ws.max_row + 1):
         if str(ws.cell(row_number, 1).value or "") == member_id:
             creator_updates = None
-            if access_role in ("Admin", "Super Admin") and "content_creator" in request.form:
+            if "content_creator" in request.form:
                 creator_csrf_check()
                 creator_status = request.form.get("content_creator", "")
                 if creator_status not in ("Yes", "No"):
@@ -1651,7 +1651,7 @@ def member_detail(member_id):
             }
             can_edit = access_role in ("Admin", "Super Admin") or (access_role == "Member" and member_id == session.get("member_id"))
             attendance_history = read_member_attendance(member_id)
-            if access_role in ("Admin", "Super Admin") and not session.get("creator_csrf_token"):
+            if can_edit and not session.get("creator_csrf_token"):
                 session["creator_csrf_token"] = secrets.token_urlsafe(32)
             return render_template("member_detail.html", member=member,
                                    attendance_history=attendance_history,
