@@ -36,6 +36,16 @@
   {% endif %}
 </div>
 
+<section class="panel dashboard-facebook" aria-labelledby="dashboard-facebook-title">
+  <div class="dashboard-facebook-icon" aria-hidden="true">f</div>
+  <div class="dashboard-facebook-copy">
+    <p class="eyebrow">STAY CONNECTED</p>
+    <h2 id="dashboard-facebook-title">Vroombado Official Facebook Page</h2>
+    <p>Follow our official page for club updates and community highlights.</p>
+  </div>
+  <a class="btn primary" href="https://www.facebook.com/Vroombado" target="_blank" rel="noopener noreferrer">Visit Facebook Page <span aria-hidden="true">↗</span></a>
+</section>
+
 <div id="dashboardPanels" class="dashboard-panels">
 {% if session.access_role != 'Member' %}
 <section class="dashboard-widget dashboard-widget-wide" data-dashboard-panel="stats" style="order:{{ dashboard_layout.order.index('stats') }}"{% if 'stats' in dashboard_layout.hidden %} hidden{% endif %}>
